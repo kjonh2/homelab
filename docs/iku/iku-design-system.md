@@ -31,3 +31,7 @@ Os componentes de cada plataforma continuam nativos: React/CSS no portal e XML/K
 4. Construir um editor visual só depois dos schemas e contratos de componente estabilizarem, para que alterações feitas no editor possam ser validadas e reproduzidas.
 
 Não foi introduzido Lua ou C++ nesta etapa: não existe ainda um runtime multiplataforma definido para executar esses templates.
+
+## Verificação de build — 2026-11-30 16:38 Europe/Paris
+
+`npm run build` concluiu o build de produção do portal, incluindo compilação Next.js, TypeScript e geração de páginas. No Android, `:app:compileModernDebugKotlin`, `:app:compileLegacyDebugKotlin` e `:app:compileSlateDebugKotlin` concluíram com `BUILD SUCCESSFUL`, incluindo a geração e compilação dos recursos XML. `git diff --check`, a geração de tokens e a leitura dos JSON/XML alterados passaram. Não foram executadas suites de testes nem foi instalada uma APK no Redmi.
