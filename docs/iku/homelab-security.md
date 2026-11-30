@@ -1,5 +1,9 @@
 # Homelab network security
 
+## Android session data is excluded from backup
+
+The Iku app keeps its Drisa gateway token in `drisa_voice.xml` and the Iku access/refresh session in `iku_auth_session.xml`; both values are encrypted with Android Keystore keys. The modern Android manifest keeps backup enabled for ordinary app data but excludes these two preference files from cloud backup and device-to-device transfer using `data_extraction_rules.xml`. `backup_rules.xml` applies the same exclusions to Android 11 and earlier. This avoids transferring ciphertext that cannot be decrypted on the destination device and avoids retaining session material in app backups. The rules were XML-validated and the modern debug unit-test/APK build passed on 2026-11-30. This follows Android's documented `<exclude domain="sharedpref" path="..."/>` rules for each backup mode ([Android Auto Backup](https://developer.android.com/identity/data/autobackup)). The current APK remains a debug build and has not been installed on the Redmi because it is offline and ADB is unavailable.
+
 ## Docker ingress is private
 
 On 2026-11-30, the homelab exposed the Portainer UI on TCP/9443 and its edge tunnel on TCP/8006 (`container:8000`) to every IPv4 and IPv6 interface. The UFW `DOCKER-USER` chain returned traffic from all RFC1918 LAN addresses before applying its default Docker deny rules, so the Docker-published ports were reachable from the local Wi-Fi despite UFW's default deny policy. The Nginx proxy also allowed TCP/80 and 443 globally; an external check reached its stock Nginx welcome page over IPv6.
