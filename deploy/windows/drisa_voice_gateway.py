@@ -454,6 +454,46 @@ def _pc_model_catalog(category: str) -> dict:
     return {"models": models, "selected": _selected_model(load_config(), "pc", category), "message": message}
 
 
+_PC_SERVER_START_LOCK = threading.Lock()
+
+def _ensure_pc_unsloth_server(requests, cfg: dict, timeout: int = 120) -> None:
+    """Start the laptop inference server only when a VPS fallback needs it."""
+    root = cfg["base_url"].rstrip("/").removesuffix("/v1")
+
+    headers = {"Authorization": f"Bearer {cfg['key']}"} if cfg.get("key") else {}
+
+    def available() -> bool:
+        try:
+            response = requests.get(f"{root}/api/inference/loaded-models", headers=headers, timeout=(2, 4))
+            response.raise_for_status()
+            return True
+        except Exception:
+            return False
+
+    if available():
+        return
+    if os.name != "nt":
+        raise RuntimeError("O servidor local de fallback não está disponível.")
+    with _PC_SERVER_START_LOCK:
+        if available():
+            return
+        executable = Path.home() / ".unsloth" / "studio" / "bin" / "unsloth.exe"
+        if not executable.is_file():
+            raise RuntimeError("O Unsloth Studio local não está instalado para fallback.")
+        subprocess.Popen(
+            [str(executable), "studio", "-H", "127.0.0.1", "-p", "8888", "--no-cloudflare"],
+            cwd=str(BASE), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, close_fds=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if available():
+                return
+            time.sleep(1)
+    raise RuntimeError("O Unsloth Studio local não abriu a API de fallback dentro do prazo.")
+
+
 def _pc_loaded_model_ids(requests, cfg: dict) -> set[str]:
     root = cfg["base_url"].rstrip("/").removesuffix("/v1")
     headers = {"Authorization": f"Bearer {cfg['key']}"} if cfg.get("key") else {}
@@ -482,6 +522,7 @@ def _wait_for_pc_model(requests, cfg: dict, model_id: str, timeout: int = 240) -
 
 def _load_pc_llm_model(requests, model_id: str) -> str:
     cfg = _unsloth_cfg()
+    _ensure_pc_unsloth_server(requests, cfg)
     root = cfg["base_url"].rstrip("/").removesuffix("/v1")
     headers = {"Authorization": f"Bearer {cfg['key']}"} if cfg.get("key") else {}
     if model_id not in _pc_loaded_model_ids(requests, cfg):
@@ -501,6 +542,7 @@ def _load_pc_llm_model(requests, model_id: str) -> str:
 def _ensure_pc_llm_fallback_loaded(requests, model_id: str) -> None:
     """Load the laptop fallback without changing the VPS-first user selection."""
     cfg = _unsloth_cfg()
+    _ensure_pc_unsloth_server(requests, cfg)
     if model_id in _pc_loaded_model_ids(requests, cfg):
         return
     root = cfg["base_url"].rstrip("/").removesuffix("/v1")
@@ -519,6 +561,7 @@ def _ensure_pc_llm_fallback_loaded(requests, model_id: str) -> None:
 def _ensure_pc_tts_fallback_loaded(requests, model_id: str) -> None:
     """Load laptop Kokoro on demand without changing the VPS-first selection."""
     cfg = _unsloth_cfg()
+    _ensure_pc_unsloth_server(requests, cfg)
     if model_id in _pc_loaded_model_ids(requests, cfg):
         return
     response = requests.post(
@@ -533,6 +576,7 @@ def _ensure_pc_tts_fallback_loaded(requests, model_id: str) -> None:
 
 def _load_pc_tts_model(requests, model_id: str) -> str:
     cfg = _unsloth_cfg()
+    _ensure_pc_unsloth_server(requests, cfg)
     if model_id not in _pc_loaded_model_ids(requests, cfg):
         # Studio has no standalone TTS load route. A short discarded speech
         # request uses its public OpenAI-compatible API to load and verify it.
@@ -552,6 +596,7 @@ def _pc_audio_cpp_status(requests=None) -> dict:
     if requests is None:
         import requests
     cfg = _unsloth_cfg()
+    _ensure_pc_unsloth_server(requests, cfg)
     root = cfg["base_url"].removesuffix("/v1")
     response = requests.get(f"{root}/api/inference/audio/stt/status", timeout=(5, 15))
     response.raise_for_status()

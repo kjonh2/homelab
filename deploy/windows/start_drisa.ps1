@@ -31,22 +31,8 @@ if ($gamingMode) {
     }
     Write-DrisaLog 'Gaming mode selected; local model server and world stopped.'
 } else {
-    $modelProcesses = @()
-    if (Get-Command Get-DrisaGamingModelServerProcesses -ErrorAction SilentlyContinue) {
-        $modelProcesses = @(Get-DrisaGamingModelServerProcesses)
-    }
-    if ($modelProcesses.Count -gt 0) {
-        Write-DrisaLog 'Normal mode selected; existing local model server left running.'
-    } else {
-        $unsloth = Get-Command unsloth -ErrorAction SilentlyContinue
-        if (-not $unsloth) { $unsloth = Get-Command unsloth.cmd -ErrorAction SilentlyContinue }
-        if ($unsloth) {
-            Start-Process -FilePath $unsloth.Source -ArgumentList @('studio', '-H', '127.0.0.1', '-p', '8888', '--no-cloudflare') -WindowStyle Hidden
-            Write-DrisaLog 'Normal mode selected; loopback-only Unsloth model server launch requested.'
-        } else {
-            Write-DrisaLog 'Normal mode selected; Unsloth command not found, model server was not started.'
-        }
-    }
+    Write-DrisaLog 'Normal mode selected; VPS is the default model host. The watchdog starts local Unsloth only when the VPS health endpoint is unavailable.'
+
 
     $world = Join-Path $drisaDir 'cpp_src\build\drisa_world.exe'
     if (Test-Path -LiteralPath $world) {

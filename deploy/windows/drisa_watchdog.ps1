@@ -47,7 +47,7 @@ function Set-DrisaRuntimeEnvironment([bool]$GamingMode) {
     $env:DRISA_STT_FALLBACK_URL = if ($config.fallback_stt_url) { $config.fallback_stt_url } elseif ($env:DRISA_STT_FALLBACK_HOST -eq 'homelab') { $env:DRISA_HOMELAB_AUDIO_URL } elseif ($env:DRISA_STT_FALLBACK_HOST -eq 'vps') { $env:DRISA_AUDIO_URL } else { $env:DRISA_UNSLOTH_URL }
     $env:DRISA_STT_URL = if ($config.stt_url) { $config.stt_url } elseif ($env:DRISA_STT_HOST -in @('homelab', 'vps')) { $env:DRISA_AUDIO_URL } else { $env:DRISA_UNSLOTH_URL }
     $env:DRISA_LLM_MODEL = if ($config.llm_model) { $config.llm_model } else { 'AtomicChat/LFM3-1.7B-Uncensored-GGUF' }
-    $env:DRISA_LLM_HOST = if ($config.llm_host) { $config.llm_host } else { 'pc' }
+    $env:DRISA_LLM_HOST = if ($config.llm_host) { $config.llm_host } else { 'vps' }
     $env:DRISA_LLM_MAX_TOKENS = '256'
     if ($config.llm_url) { $env:DRISA_LLM_URL = $config.llm_url }
     $env:DRISA_LLM_FALLBACK_URL = if ($config.llm_fallback_url) { $config.llm_fallback_url } else { $env:DRISA_UNSLOTH_URL }
@@ -229,6 +229,21 @@ function Ensure-DrisaPostgresTunnel {
     }
 }
 
+function Test-DrisaVpsLlmAvailable {
+    $configPath = Join-Path $drisaDir 'gateway_config.json'
+    try {
+        $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+        if ([string]$config.llm_host -and [string]$config.llm_host -ne 'vps') { return $false }
+        $url = [string]$config.llm_url
+        if (-not $url) { return $false }
+        $uri = [uri]$url
+        $healthUri = '{0}://{1}:{2}/health' -f $uri.Scheme, $uri.Host, $uri.Port
+        $response = Invoke-WebRequest -Uri $healthUri -Method Get -TimeoutSec 4 -UseBasicParsing
+        return [int]$response.StatusCode -eq 200
+    } catch {
+        return $false
+    }
+}
 function Ensure-DrisaLocalModelServer {
     $unslothExe = Join-Path $env:USERPROFILE '.unsloth\studio\bin\unsloth.exe'
     $serverProcesses = @()
@@ -399,6 +414,8 @@ try {
         if (Get-Command Stop-DrisaGamingWorld -ErrorAction SilentlyContinue) {
             Stop-DrisaGamingWorld
         }
+    } elseif (Test-DrisaVpsLlmAvailable) {
+        if (Get-Command Stop-DrisaGamingModelServer -ErrorAction SilentlyContinue) { Stop-DrisaGamingModelServer }
     } else {
         Ensure-DrisaLocalModelServer
     }

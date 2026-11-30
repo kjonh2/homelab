@@ -70,9 +70,35 @@ def ensure_local_llm_model_loaded(base_url: str, key: str, model: str) -> None:
 
     root = base_url.rstrip("/").removesuffix("/v1")
     headers = {"Authorization": f"Bearer {key}"} if key else {}
-    response = requests.get(f"{root}/api/inference/loaded-models", headers=headers, timeout=(5, 15))
-    response.raise_for_status()
-    entries = response.json().get("data", [])
+
+    def loaded_models():
+        response = requests.get(f"{root}/api/inference/loaded-models", headers=headers, timeout=(2, 4))
+        response.raise_for_status()
+        return response.json().get("data", [])
+
+    try:
+        entries = loaded_models()
+    except requests.RequestException as exc:
+        if os.name != "nt":
+            raise
+        executable = Path.home() / ".unsloth" / "studio" / "bin" / "unsloth.exe"
+        if not executable.is_file():
+            raise RuntimeError("O Unsloth Studio local não está instalado para fallback.") from exc
+        subprocess.Popen(
+            [str(executable), "studio", "-H", "127.0.0.1", "-p", "8888", "--no-cloudflare"],
+            cwd=str(DRISA_HOME), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, close_fds=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        deadline = time.monotonic() + 120
+        while True:
+            try:
+                entries = loaded_models()
+                break
+            except requests.RequestException:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("O Unsloth Studio local não abriu a API de fallback.")
+                time.sleep(1)
     loaded = {str(item.get("id") or item.get("model") or item.get("model_id"))
               for item in entries if isinstance(item, dict)
               and item.get("loaded") is not False
@@ -89,9 +115,7 @@ def ensure_local_llm_model_loaded(base_url: str, key: str, model: str) -> None:
         raise RuntimeError(str(result.get("error") or result.get("message") or "Unsloth recusou o modelo fallback."))
     deadline = time.monotonic() + 240
     while time.monotonic() < deadline:
-        response = requests.get(f"{root}/api/inference/loaded-models", headers=headers, timeout=(5, 15))
-        response.raise_for_status()
-        entries = response.json().get("data", [])
+        entries = loaded_models()
         loaded = {str(item.get("id") or item.get("model") or item.get("model_id"))
                   for item in entries if isinstance(item, dict)
                   and item.get("loaded") is not False
