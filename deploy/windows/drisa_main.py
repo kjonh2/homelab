@@ -826,6 +826,12 @@ class DrisaAssistant:
                             response = prepare_spoken_text(data["choices"][0]["message"]["content"])
                             if response and not is_utterance_echo(text, response):
                                 logger.info("LLM response received from %s", provider_name)
+                                # Keep the shared conversation complete when the
+                                # PostgreSQL-backed chat path was unavailable and
+                                # the one-shot model fallback produced this reply.
+                                persisted = store_memory_turn(text, response)
+                                if not persisted:
+                                    logger.warning("One-shot fallback reply could not be saved to PostgreSQL memory")
                                 try:
                                     with open(DRISA_HOME / "drisa_response.tmp", "w", encoding="utf-8") as f:
                                         f.write(response)
