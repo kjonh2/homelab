@@ -1,0 +1,46 @@
+{
+  "$schema": "./services.schema.json",
+  "schemaVersion": 1,
+  "services": [
+    {
+      "id": "portal",
+      "name": "Iku Portal",
+      "description": "Painel do teu homelab",
+      "actionLabel": "Abrir portal",
+      "icon": "server",
+      "port": 443,
+      "portalVisible": false,
+      "androidVisible": true
+    },
+    {
+      "id": "nextcloud",
+      "name": "Nextcloud",
+      "description": "Ficheiros e espaço pessoal",
+      "actionLabel": "Abrir ficheiros",
+      "icon": "cloud",
+      "port": 8444,
+      "portalVisible": true,
+      "androidVisible": true
+    },
+    {
+      "id": "n8n",
+      "name": "n8n",
+      "description": "Workflows e automações",
+      "actionLabel": "Abrir automações",
+      "icon": "boxes",
+      "port": 8443,
+      "portalVisible": true,
+      "androidVisible": true
+    },
+    {
+      "id": "lfm3",
+      "name": "Modelos LFM3",
+      "description": "Inferência de texto e áudio na VPS",
+      "actionLabel": "Abrir API de modelos",
+      "icon": "cpu",
+      "port": 8445,
+      "portalVisible": true,
+      "androidVisible": true
+    }
+  ]
+}

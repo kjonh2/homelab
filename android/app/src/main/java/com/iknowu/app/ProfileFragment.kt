@@ -1,9 +1,9 @@
 package com.iknowu.app
 
 import android.content.Intent
-import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
@@ -12,6 +12,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import com.google.firebase.auth.FirebaseAuth
 import com.iknowu.app.databinding.FragmentProfileBinding
@@ -48,7 +49,37 @@ class ProfileFragment : Fragment() {
         styleAvatar()
         renderNotifications()
 
+        binding.btnIkuConnect.setOnClickListener { connectIkuSession() }
+        renderIkuSessionStatus()
+
         binding.btnLogout.setOnClickListener { logout() }
+    }
+
+    private fun renderIkuSessionStatus() {
+        val saved = IkuAuthSessionStore.read(requireContext())
+        val expiry = saved?.optLong("expires_at", 0L) ?: 0L
+        binding.ikuAuthStatus.text = when {
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.M -> "Ligação Iku segura requer Android 6 ou superior."
+            expiry > System.currentTimeMillis() / 1000L -> "Sessão Iku ligada e guardada cifrada neste dispositivo."
+            saved != null -> "Sessão Iku expirada. Toca para renovar."
+            else -> "Sessão Iku ainda não ligada."
+        }
+    }
+
+    private fun connectIkuSession() {
+        val user = auth.currentUser
+        if (user == null) {
+            binding.ikuAuthStatus.text = "Inicia sessão na app antes de ligar ao Iku."
+            return
+        }
+        binding.btnIkuConnect.isEnabled = false
+        binding.ikuAuthStatus.text = "A verificar a conta Firebase e a ligar ao Iku…"
+        IkuAuthClient.connect(requireActivity(), user) { success, message ->
+            val currentBinding = _binding ?: return@connect
+            currentBinding.btnIkuConnect.isEnabled = true
+            currentBinding.ikuAuthStatus.text = message
+            if (!success) android.widget.Toast.makeText(requireContext(), message, android.widget.Toast.LENGTH_LONG).show()
+        }
     }
 
     // ---- Perfil (FirebaseAuth.currentUser) ----
@@ -76,7 +107,7 @@ class ProfileFragment : Fragment() {
     private fun styleAvatar() {
         val d = GradientDrawable()
         d.shape = GradientDrawable.OVAL
-        d.setColor(Color.parseColor("#5E35B1"))
+        d.setColor(ContextCompat.getColor(requireContext(), R.color.iku_primary_strong))
         binding.avatarInitials.background = d
     }
 
@@ -96,14 +127,16 @@ class ProfileFragment : Fragment() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(10))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1E1930"))
+                setColor(ContextCompat.getColor(ctx, R.color.iku_surface_raised))
                 cornerRadius = dp(10).toFloat()
             }
         }
 
         val dot = TextView(ctx).apply {
             text = "●"
-            setTextColor(if (item.urgent) Color.parseColor("#FF5370") else Color.parseColor("#7C4DFF"))
+            setTextColor(ContextCompat.getColor(
+                ctx, if (item.urgent) R.color.iku_danger else R.color.iku_primary,
+            ))
             setPadding(0, 0, dp(10), 0)
             textSize = 14f
         }
@@ -111,18 +144,18 @@ class ProfileFragment : Fragment() {
         val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         col.addView(TextView(ctx).apply {
             text = item.title
-            setTextColor(Color.parseColor("#F2EFFF"))
+            setTextColor(ContextCompat.getColor(ctx, R.color.iku_text))
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
         })
         col.addView(TextView(ctx).apply {
             text = item.message
-            setTextColor(Color.parseColor("#A797D9"))
+            setTextColor(ContextCompat.getColor(ctx, R.color.iku_primary))
             textSize = 13f
         })
         col.addView(TextView(ctx).apply {
             text = formatDate(item.at)
-            setTextColor(Color.parseColor("#6E5FA0"))
+            setTextColor(ContextCompat.getColor(ctx, R.color.iku_muted))
             textSize = 11f
             setPadding(0, dp(2), 0, 0)
         })
@@ -144,9 +177,15 @@ class ProfileFragment : Fragment() {
 
     private fun logout() {
         auth.signOut()
-        val intent = Intent(requireContext(), LoginActivity::class.java)
-        intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-        startActivity(intent)
+        binding.btnLogout.isEnabled = false
+        IkuAuthClient.logout(requireActivity()) {
+            activity?.let { host ->
+                val intent = Intent(host, LoginActivity::class.java)
+                intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                startActivity(intent)
+                host.finish()
+            }
+        }
     }
 
     private fun dp(v: Int): Int = TypedValue.applyDimension(

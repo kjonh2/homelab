@@ -1,0 +1,174 @@
+.manager {
+  display: grid;
+  gap: 18px;
+}
+
+.panel,
+.inviteSecret {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid color-mix(in srgb, var(--purple) 17%, transparent);
+  border-radius: 14px;
+  background: var(--panel);
+}
+
+.panel h2,
+.panel h3,
+.inviteSecret h3,
+.toolbar h2 {
+  margin: 0;
+}
+
+.panel p,
+.inviteSecret p,
+.meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.field {
+  display: grid;
+  gap: 7px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.field input,
+.tokenRow input {
+  min-width: 0;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--text);
+  background: var(--bg);
+  font: inherit;
+}
+
+.tokenRow {
+  display: flex;
+  gap: 8px;
+}
+
+.tokenRow input {
+  flex: 1;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.toolbar h2 {
+  font-size: 16px;
+}
+
+.list {
+  display: grid;
+  gap: 10px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 13px;
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: linear-gradient(145deg, var(--panel-2), var(--panel));
+}
+
+.identity {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.identity strong {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.meta code {
+  color: var(--purple);
+}
+
+.identityList {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.identityList li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg);
+}
+
+.identityList strong {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.warning {
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 20%, transparent);
+  background: color-mix(in srgb, var(--amber) 4%, transparent);
+}
+
+.oidcLink {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: end;
+  gap: 9px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.oidcLink .field {
+  flex: 1;
+}
+
+@media (max-width: 640px) {
+  .row {
+    grid-template-columns: 1fr;
+    align-items: start;
+  }
+
+  .oidcLink {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .actions {
+    justify-content: flex-start;
+  }
+
+  .tokenRow {
+    flex-direction: column;
+  }
+}

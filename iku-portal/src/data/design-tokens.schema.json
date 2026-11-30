@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Iku shared design tokens",
+  "type": "object",
+  "required": ["$schema", "schemaVersion", "colors", "fonts", "typeScale", "spacing", "radii"],
+  "properties": {
+    "$schema": { "const": "./design-tokens.schema.json" },
+    "schemaVersion": { "const": 3 },
+    "colors": {
+      "type": "object",
+      "required": ["background", "surface", "surfaceRaised", "border", "text", "muted", "primary", "primaryStrong", "positive", "attention", "danger"],
+      "properties": {
+        "background": { "$ref": "#/$defs/color" }, "surface": { "$ref": "#/$defs/color" },
+        "surfaceRaised": { "$ref": "#/$defs/color" }, "border": { "$ref": "#/$defs/color" },
+        "text": { "$ref": "#/$defs/color" }, "muted": { "$ref": "#/$defs/color" },
+        "primary": { "$ref": "#/$defs/color" }, "primaryStrong": { "$ref": "#/$defs/color" },
+        "positive": { "$ref": "#/$defs/color" }, "attention": { "$ref": "#/$defs/color" },
+        "danger": { "$ref": "#/$defs/color" }
+      },
+      "additionalProperties": false
+    },
+    "fonts": {
+      "type": "object",
+      "required": ["body", "display"],
+      "properties": { "body": { "type": "string", "minLength": 1 }, "display": { "type": "string", "minLength": 1 } },
+      "additionalProperties": false
+    },
+    "typeScale": { "$ref": "#/$defs/typeScale" },
+    "spacing": { "$ref": "#/$defs/spacing" },
+    "radii": { "$ref": "#/$defs/radii" }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+    "positiveInteger": { "type": "integer", "minimum": 1, "maximum": 2048 },
+    "typeScale": {
+      "type": "object", "required": ["caption", "body", "bodyLarge", "title", "display"],
+      "properties": {
+        "caption": { "$ref": "#/$defs/positiveInteger" }, "body": { "$ref": "#/$defs/positiveInteger" },
+        "bodyLarge": { "$ref": "#/$defs/positiveInteger" }, "title": { "$ref": "#/$defs/positiveInteger" },
+        "display": { "$ref": "#/$defs/positiveInteger" }
+      },
+      "additionalProperties": false
+    },
+    "spacing": {
+      "type": "object", "required": ["xs", "sm", "md", "lg", "xl", "2xl"],
+      "properties": {
+        "xs": { "$ref": "#/$defs/positiveInteger" }, "sm": { "$ref": "#/$defs/positiveInteger" },
+        "md": { "$ref": "#/$defs/positiveInteger" }, "lg": { "$ref": "#/$defs/positiveInteger" },
+        "xl": { "$ref": "#/$defs/positiveInteger" }, "2xl": { "$ref": "#/$defs/positiveInteger" }
+      },
+      "additionalProperties": false
+    },
+    "radii": {
+      "type": "object", "required": ["sm", "md", "lg", "pill"],
+      "properties": {
+        "sm": { "$ref": "#/$defs/positiveInteger" }, "md": { "$ref": "#/$defs/positiveInteger" },
+        "lg": { "$ref": "#/$defs/positiveInteger" }, "pill": { "$ref": "#/$defs/positiveInteger" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

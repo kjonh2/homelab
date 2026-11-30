@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "items": {
+    "home": {
+      "label": "Início",
+      "portal": { "href": "/", "icon": "home", "description": "Estado geral do teu espaço Iku." },
+      "android": { "menuId": "nav_inicio", "iconResource": "nav_home", "destination": "home_status" }
+    },
+    "dashboard": {
+      "label": "Painel",
+      "portal": { "href": "/dashboard", "icon": "layout", "description": "Estado geral do teu espaço Iku." }
+    },
+    "profile": {
+      "label": "Perfil",
+      "portal": { "href": "/profile", "icon": "user", "description": "Os teus dados e preferências." },
+      "android": { "menuId": "nav_perfil", "iconResource": "nav_profile", "destination": "profile" }
+    },
+    "devices": {
+      "label": "Dispositivos",
+      "portal": { "href": "/devices", "icon": "devices", "description": "Dispositivos ligados à tua conta." }
+    },
+    "settings": {
+      "label": "Configurações",
+      "portal": { "href": "/settings", "icon": "settings", "description": "Tema, idioma, notificações e sincronização." }
+    },
+    "downloads": {
+      "label": "Transferências",
+      "portal": { "href": "/downloads", "icon": "download", "description": "Aplicações e artefactos de versão." }
+    },
+    "releases": {
+      "label": "Versões",
+      "portal": { "href": "/releases", "icon": "release", "description": "Histórico de builds e alterações." }
+    },
+    "services": {
+      "label": "Serviços",
+      "portal": { "href": "/services", "icon": "services", "description": "Os serviços disponíveis no teu homelab." },
+      "android": { "menuId": "nav_servicos", "iconResource": "nav_services", "destination": "services" }
+    },
+    "sessions": {
+      "label": "Sessões",
+      "portal": { "href": "/sessions", "icon": "sessions", "description": "Sessões ativas e dispositivos recentes." }
+    },
+    "security": {
+      "label": "Segurança",
+      "portal": { "href": "/security", "icon": "security", "description": "Autenticação, fatores e tokens." }
+    },
+    "admin": {
+      "label": "Administração",
+      "adminOnly": true,
+      "portal": { "href": "/admin", "icon": "admin", "description": "Gestão reservada a administradores." }
+    },
+    "printer": {
+      "label": "Impressora",
+      "android": { "menuId": "nav_impressora", "iconResource": "nav_printer", "destination": "printer" }
+    },
+    "files": {
+      "label": "Ficheiros",
+      "android": { "menuId": "nav_ficheiros", "iconResource": "nav_files", "destination": "files" }
+    }
+  },
+  "portalOrder": [
+    "home", "services", "profile", "dashboard", "devices", "settings",
+    "downloads", "releases", "sessions", "security", "admin"
+  ],
+  "androidOrder": ["home", "printer", "services", "files", "profile"]
+}

@@ -16,5 +16,6 @@ data class ServiceItem(
     val url: String,
     val descricao: String = "",
     val estado: String? = null,
-    val estadoOk: Boolean = true
+    val estadoOk: Boolean = true,
+    val icon: String = "server"
 )

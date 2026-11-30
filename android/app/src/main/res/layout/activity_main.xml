@@ -35,10 +35,9 @@
         android:id="@+id/bottom_nav"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:background="#1A1A2E"
-        app:itemIconTint="#7C3AED"
+        android:background="@color/iku_surface"
+        app:itemIconTint="@color/iku_primary"
         app:itemTextColor="@color/dark_text"
-        app:menu="@menu/bottom_nav_menu"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />
