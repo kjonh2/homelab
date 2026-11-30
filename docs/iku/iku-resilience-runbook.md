@@ -43,6 +43,14 @@ curl.exe -sS -o NUL -w '%{http_code}' --resolve app.iknowu.org:443:188.114.96.2 
 
 Expected status is `200` for both paths. The app login being public does not make authenticated portal APIs public; those still require an Iku session.
 
+### Live recheck — 2026-11-30 14:44 Europe/Paris
+
+Tailscale SSH from the laptop succeeded. Both K3s nodes were `Ready`; all eight Deployments in `iku` had their requested replicas available, PostgreSQL was `1/1`, and all ten pods were `Running`/Ready. The laptop-local HTTP health probes returned portal `/login` 200, n8n `/healthz` 200, Nextcloud `/status.php` 200 (`installed=true`, maintenance off, no database upgrade pending), and LFM3 `/health` 200. The VPS Tailscale Serve listeners on ports 443, 8443, 8444, and 8445 were present; Kubernetes Services remain `ClusterIP` only.
+
+At the metrics sample, the VPS used 3.068 CPU cores (76%) and 4,556 MiB RAM (58%); the homelab used 2.236 cores (55%) and 4,266 MiB (54%). VPS Drisa audio used 2,860m CPU and 1,499 MiB; homelab Drisa audio used 1,954m and 2,786 MiB; LFM3 used 1,095 MiB. This is a single sample, so it does not justify adding Unsloth Studio or another resident model. The Redmi reports offline in the laptop's current Tailscale network map, and the user cannot attach USB/ADB now. Thus the live server path is healthy, but physical Android microphone capture, response delivery, and playback remain unverified. No cluster configuration was changed.
+
+The local Android verification command `:app:testModernDebugUnitTest :app:assembleModernDebug` completed successfully on this checkout. It validates unit tests and APK compilation, not installation or microphone/playback on the Redmi.
+
 ### Nextcloud HTTP 500 triage
 
 On 2026-11-14, a reported Nextcloud Internal Server Error could not be reproduced: the public `/index.php/login` and `/status.php` endpoints both returned HTTP 200, the Nextcloud pod was `1/1 Running` with no restarts, and the recent container log search contained no `error`, `exception`, `critical`, or `500` entries. This only confirms the service at the time of the check; capture the failing URL and reproduce the request before attributing the cause.
