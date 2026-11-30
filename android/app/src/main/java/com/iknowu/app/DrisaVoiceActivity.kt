@@ -374,13 +374,19 @@ class DrisaVoiceActivity : AppCompatActivity() {
             mainHandler.postDelayed(recordingLimit, 120_000)
             recordThread = Thread {
                 val buffer = ByteArray(maxOf(minBuffer, 8192))
-                var readErrorShown = false
                 while (recording.get()) {
-                    val count = audioRecord.read(buffer, 0, buffer.size)
-                    if (count > 0) synchronized(pcm) { pcm.write(buffer, 0, count) }
-                    else if (count < 0 && !readErrorShown) {
-                        readErrorShown = true
-                        runOnUiThread { setStatus("Erro ao ler o microfone (código $count).") }
+                    try {
+                        val count = audioRecord.read(buffer, 0, buffer.size)
+                        if (count > 0) synchronized(pcm) { pcm.write(buffer, 0, count) }
+                        else if (count < 0) {
+                            runOnUiThread { finishFailedCapture(audioRecord, "Erro ao ler o microfone (código $count).") }
+                            break
+                        }
+                    } catch (error: Exception) {
+                        runOnUiThread {
+                            finishFailedCapture(audioRecord, "A captura foi interrompida: ${error.javaClass.simpleName}.")
+                        }
+                        break
                     }
                 }
             }.apply { name = "DrisaAudioCapture"; start() }
@@ -395,6 +401,19 @@ class DrisaVoiceActivity : AppCompatActivity() {
             recorder = null
             setStatus("Falha ao iniciar a captura: ${error.javaClass.simpleName}.")
         }
+    }
+
+    private fun finishFailedCapture(failedRecorder: AudioRecord, message: String) {
+        if (!recording.compareAndSet(true, false)) return
+        mainHandler.removeCallbacks(recordingLimit)
+        if (recorder === failedRecorder) {
+            try { failedRecorder.stop() } catch (_: Exception) { }
+            failedRecorder.release()
+            recorder = null
+        }
+        recordThread = null
+        setStatus(message)
+        updateButtons()
     }
 
     private fun stopRecording(send: Boolean = true) {
