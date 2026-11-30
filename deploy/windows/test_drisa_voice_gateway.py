@@ -83,7 +83,7 @@ class Lfm3OmniTests(unittest.TestCase):
 
 
 class ModelCatalogTests(unittest.TestCase):
-    def test_default_stt_order_is_vps_parakeet_then_vps_moss(self):
+    def test_default_stt_order_is_vps_moss_then_vps_parakeet(self):
         self.assertEqual(gateway.DEFAULT_CONFIG["stt_model"], "moss")
         self.assertEqual(gateway.DEFAULT_CONFIG["fallback_stt_model"], "parakeet")
         self.assertEqual(gateway.DEFAULT_CONFIG["stt_host"], "vps")
@@ -1525,7 +1525,7 @@ class GatewayAsyncAudioTests(unittest.IsolatedAsyncioTestCase):
 
         fallback.assert_called_once()
         self.assertEqual(fallback.call_args.args[0].read_bytes(), wav)
-        self.assertTrue(any("a tentar Parakeet e MOSS" in item.get("message", "") for item in socket.sent))
+        self.assertTrue(any("a tentar MOSS e Parakeet" in item.get("message", "") for item in socket.sent))
         self.assertEqual(socket.sent[-1]["type"], "tts")
 
     async def test_empty_transcript_returns_terminal_audio_error(self):

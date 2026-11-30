@@ -1451,7 +1451,7 @@ async def handle_client(ws):
             omni_audio = _omni_selected()
             transcription_message = (
                 "A analisar o áudio no LFM3 Omni…" if omni_audio
-                else "A transcrever com Parakeet; MOSS será usado se necessário."
+                else "A transcrever com MOSS; Parakeet será usado se necessário."
             )
             await ws.send(json.dumps({
                 "type": "processing", "stage": "transcription", "message": transcription_message
@@ -1474,7 +1474,7 @@ async def handle_client(ws):
                     if not text:
                         await ws.send(json.dumps({
                             "type": "processing", "stage": "transcription",
-                            "message": "O LFM3 Omni não transcreveu; a tentar Parakeet e MOSS."
+                            "message": "O LFM3 Omni não transcreveu; a tentar MOSS e Parakeet."
                         }, ensure_ascii=False))
                         text = await asyncio.wait_for(
                             asyncio.to_thread(transcribe, wav_path), timeout=STT_TIMEOUT_SECONDS
@@ -1487,11 +1487,11 @@ async def handle_client(ws):
                 await report_error("A transcrição demorou demasiado. Tenta novamente daqui a pouco.")
                 continue
             except Exception:
-                await report_error("Não consegui transcrever o áudio. Verifica Parakeet e MOSS.")
+                await report_error("Não consegui transcrever o áudio. Verifica MOSS e Parakeet.")
                 continue
             text = text.strip() if isinstance(text, str) else ""
             if not text:
-                await report_error("Parakeet e MOSS não conseguiram transcrever o áudio.")
+                await report_error("MOSS e Parakeet não conseguiram transcrever o áudio.")
                 continue
 
             user_content = None

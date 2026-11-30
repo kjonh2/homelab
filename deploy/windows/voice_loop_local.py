@@ -148,7 +148,7 @@ STATE = {"local": {"ativo": False, "vad": 0, "fala": False, "ultimo_stt": "", "u
 if os.environ.get("DRISA_STT_ENGINE", "api").strip().lower() in ("local", "whisper", "whisper.cpp"):
     STATE["local"]["stt_engine"] = "Whisper.cpp"
 else:
-    STATE["local"]["stt_engine"] = "Parakeet + MOSS"
+    STATE["local"]["stt_engine"] = "MOSS + Parakeet"
 _lock = threading.Lock()
 _audio_request_lock = threading.RLock()
 
