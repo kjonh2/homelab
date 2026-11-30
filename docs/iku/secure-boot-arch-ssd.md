@@ -52,3 +52,8 @@ O desbloqueio LUKS continua a pedir uma frase secreta digitada no teclado. A ins
 ## Verificação posterior — 2026-11-30 13:31 Europe/Paris
 
 Uma nova consulta `Get-Disk` encontrou apenas o Kingston NVMe interno (953.9 GiB) e o Seagate USB de 4 TB (3,726 GiB); o Samsung 860 QVO de 1 TB e serial `S4CZNF0N208699X` continua ausente. `Confirm-SecureBootUEFI` foi negado com `UnauthorizedAccessException`, por isso o estado do firmware não foi confirmado nesta sessão. Nenhum disco, partição ou configuração de firmware foi alterado.
+## Verificação do Acer e artefacto shim — 2026-11-30 19:35 Europe/Paris
+
+Windows identifica o portátil como Acer Aspire AG15-42P, BIOS V1.11 datado de 2026-04-22, e o registo `UEFISecureBootEnabled` está a `1`. A página oficial Acer lista BIOS V1.11 como a versão mais recente publicada em 2026-05-12. No WSL, o pacote staged é `shim-signed_1.58+15.8-0ubuntu1`; o shim passa a pré-verificação do instalador (SBAT `shim,4`, assinatura legível Microsoft UEFI CA 2011) e o MokManager está presente.
+
+Ainda não inspecionei a base UEFI `db` do firmware para confirmar se contém Microsoft UEFI CA 2011 e/ou CA 2023. A Acer documenta que a validação dessas bases requer PowerShell como Administrador; a sua página do modelo lista V1.11, mas isso, por si só, não prova quais certificados estão inscritos. A orientação Microsoft diz que o shim 2011 continua a arrancar apenas quando a CA 2011 ainda está na base `db` e nem a assinatura nem o nível SBAT foram revogados. Portanto, não declaro compatibilidade Secure Boot confirmada. O SSD Samsung de 1 TB não está ligado; não houve escrita em qualquer disco nem alteração ao firmware.
