@@ -286,6 +286,10 @@ The laptop runtime config points STT MOSS primary and Parakeet fallback, TTS Kok
 
 The monthly restore-check CronJob has its first schedule on 2026-12-01 05:17 Europe/Paris. A Warning event refers to a manually named Job that is already absent; the backup and prune Jobs themselves completed successfully. This stale event does not establish a restore-check failure, and the scheduled monthly run still needs its first result.
 
+### Homelab audio idle CPU correction — 2026-11-30 16:21 Europe/Paris
+
+The homelab audio pod stayed near 2 cores (2,008m) and 2,786 MiB while its recent logs showed health probes but no inference POSTs. Its server ConfigMap lacked the `idle_unload_ms` setting already present on the VPS. Added the same 180,000 ms idle-unload timeout to `deploy/k3s/drisa-audio.yaml`; server-side `kubectl diff` showed only this ConfigMap change. Applied the manifest and restarted only the homelab fallback audio Deployment. The new pod became `1/1 Running`, `/health` returned `ok`, and the model catalog still lists MOSS, Parakeet, and Kokoro as configured. With no model loaded, the subsequent sample showed the audio pod at 1m CPU/2 MiB and the homelab node at 543m CPU (13%)/1,433 MiB (18%), down from 2,307m (57%)/4,267 MiB (54%). This strongly ties the prior idle load to retaining the model; readings are instantaneous, and the 3-minute unload path was not forced with an extra model-loading test.
+
 ### Restore drill and deployment image check — 2026-11-30 16:20 Europe/Paris
 
 Ran the restore-check template once as the separate Job `iku-restore-drill-20261130-1520`. It completed in 15 seconds. Restic restored snapshot `99207a1a` into disposable storage; SQLite integrity checks passed for Iku Auth, n8n, Nextcloud, and K3s state. The PostgreSQL Drisa dump imported into an isolated temporary PostgreSQL instance and returned 1,040 messages and one conversation. The backup server refused the initial `Stat(config)` request once, then the retry succeeded. No production database or backup data was changed. The monthly CronJob remains scheduled for 2026-12-01 05:17 Europe/Paris.
