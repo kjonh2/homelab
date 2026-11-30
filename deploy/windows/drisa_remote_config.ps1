@@ -1,12 +1,12 @@
 function Set-DrisaGamingEnvironment {
     $env:DRISA_STT_ENGINE = 'api'
-    $env:DRISA_STT_MODEL = 'moss'
-    $env:DRISA_STT_FALLBACK_MODEL = 'parakeet'
+    $env:DRISA_STT_MODEL = 'parakeet'
+    $env:DRISA_STT_FALLBACK_MODEL = 'moss'
     $env:DRISA_STT_URL = $env:DRISA_AUDIO_URL
     $env:DRISA_STT_FALLBACK_URL = $env:DRISA_AUDIO_URL
     $env:DRISA_STT_FALLBACK_HOST = 'vps'
     $env:DRISA_STT_LAPTOP_FALLBACK = 'false'
-    # Route priority is VPS MOSS -> VPS Parakeet -> homelab -> laptop.
+    # Route priority is VPS Parakeet -> VPS MOSS -> homelab -> laptop.
     $env:DRISA_STT_LOCAL_FALLBACK_MODEL = 'audio-cpp/audio.cpp-gguf/Parakeet-TDT-0.6B-v3-GGUF'
     $env:DRISA_TTS_ENGINE = 'api'
     $env:DRISA_TTS_MODEL = 'kokoro'

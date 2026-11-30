@@ -13,6 +13,7 @@ import re
 import threading
 import queue
 import signal
+import subprocess
 
 # Disable OpenBLAS threading to avoid memory conflicts
 os.environ['OPENBLAS_NUM_THREADS'] = '1'

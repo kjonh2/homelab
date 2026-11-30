@@ -188,8 +188,8 @@ DEFAULT_CONFIG = {
     "audio_url": "http://127.0.0.1:8767/v1",
     "stt_url": "http://127.0.0.1:8767/v1",
     "stt_host": "vps",
-    "stt_model": "moss",
-    "fallback_stt_model": "parakeet",
+    "stt_model": "parakeet",
+    "fallback_stt_model": "moss",
     "fallback_stt_host": "vps",
     "fallback_stt_url": "http://127.0.0.1:8767/v1",
     "laptop_stt_fallback": True,
@@ -349,8 +349,8 @@ def _unsloth_cfg():
         "llm_url": llm_url,
         "llm_key": llm_key,
         "llm_fallback_url": os.environ.get("DRISA_LLM_FALLBACK_URL", cfg.get("llm_fallback_url", local_url)).strip().rstrip("/"),
-        "stt_model": model_id(os.environ.get("DRISA_STT_MODEL", cfg.get("stt_model")), "moss", stt_host),
-        "fallback_stt_model": model_id(os.environ.get("DRISA_STT_FALLBACK_MODEL", cfg.get("fallback_stt_model")), "parakeet", fallback_stt_host),
+        "stt_model": model_id(os.environ.get("DRISA_STT_MODEL", cfg.get("stt_model")), "parakeet", stt_host),
+        "fallback_stt_model": model_id(os.environ.get("DRISA_STT_FALLBACK_MODEL", cfg.get("fallback_stt_model")), "moss", fallback_stt_host),
         "llm_model": os.environ.get("DRISA_LLM_MODEL", cfg.get("llm_model", "AtomicChat/LFM3-1.7B-Uncensored-GGUF")),
         "tts_model": model_id(os.environ.get("DRISA_TTS_MODEL", cfg.get("tts_model")), "kokoro", tts_host),
         "tts_voice": os.environ.get("DRISA_TTS_VOICE", cfg.get("tts_voice", "pf_dora")),
@@ -743,8 +743,8 @@ def _save_model_selection(host: str, category: str, model_id: str) -> None:
             os.environ["DRISA_TTS_MODEL"] = model_id
             os.environ["DRISA_TTS_URL"] = cfg["tts_url"]
         elif category == "stt" and host == "homelab":
-            previous_model = _normalize_audio_model(cfg.get("stt_model"), "moss")
-            fallback_model = _normalize_audio_model(cfg.get("fallback_stt_model"), "parakeet")
+            previous_model = _normalize_audio_model(cfg.get("stt_model"), "parakeet")
+            fallback_model = _normalize_audio_model(cfg.get("fallback_stt_model"), "moss")
             if model_id != previous_model and fallback_model == model_id:
                 cfg["fallback_stt_model"] = previous_model
                 os.environ["DRISA_STT_FALLBACK_MODEL"] = previous_model
@@ -761,8 +761,8 @@ def _save_model_selection(host: str, category: str, model_id: str) -> None:
             os.environ["DRISA_TTS_URL"] = cfg["tts_url"]
         elif category in ("stt", "tts") and host == "vps":
             if category == "stt":
-                previous_model = _normalize_audio_model(cfg.get("stt_model"), "moss")
-                fallback_model = _normalize_audio_model(cfg.get("fallback_stt_model"), "parakeet")
+                previous_model = _normalize_audio_model(cfg.get("stt_model"), "parakeet")
+                fallback_model = _normalize_audio_model(cfg.get("fallback_stt_model"), "moss")
                 if model_id != previous_model and fallback_model == model_id:
                     cfg["fallback_stt_model"] = previous_model
                     os.environ["DRISA_STT_FALLBACK_MODEL"] = previous_model
@@ -1308,11 +1308,11 @@ def transcribe(wav_path: Path) -> str:
     engine = os.environ.get("DRISA_STT_ENGINE", cfg.get("stt_engine", "api")).strip().lower()
     text = ""
     if engine in ("api", "unsloth"):
-        primary = (stt_host, stt_url, api_cfg.get("stt_model", "moss"))
+        primary = (stt_host, stt_url, api_cfg.get("stt_model", "parakeet"))
         fallback = (
             api_cfg.get("fallback_stt_host", stt_host),
             api_cfg.get("fallback_stt_url", stt_url),
-            api_cfg.get("fallback_stt_model", "parakeet"),
+            api_cfg.get("fallback_stt_model", "moss"),
         )
         attempts = [primary]
         if fallback != primary:
@@ -1496,7 +1496,7 @@ async def handle_client(ws):
             omni_audio = _omni_selected()
             transcription_message = (
                 "A analisar o áudio no LFM3 Omni…" if omni_audio
-                else "A transcrever com MOSS; Parakeet será usado se necessário."
+                else "A transcrever com Parakeet; MOSS será usado se necessário."
             )
             await ws.send(json.dumps({
                 "type": "processing", "stage": "transcription", "message": transcription_message
@@ -1514,12 +1514,12 @@ async def handle_client(ws):
                         import requests
                         if isinstance(exc, (requests.exceptions.Timeout, requests.exceptions.ConnectionError)):
                             raise
-                        print(f"[stt] LFM3 Omni falhou ({type(exc).__name__}); a tentar MOSS/Parakeet")
+                        print(f"[stt] LFM3 Omni falhou ({type(exc).__name__}); a tentar Parakeet/MOSS")
                         text = ""
                     if not text:
                         await ws.send(json.dumps({
                             "type": "processing", "stage": "transcription",
-                            "message": "O LFM3 Omni não transcreveu; a tentar MOSS e Parakeet."
+                            "message": "O LFM3 Omni não transcreveu; a tentar Parakeet e MOSS."
                         }, ensure_ascii=False))
                         text = await asyncio.wait_for(
                             asyncio.to_thread(transcribe, wav_path), timeout=STT_TIMEOUT_SECONDS
@@ -1532,11 +1532,11 @@ async def handle_client(ws):
                 await report_error("A transcrição demorou demasiado. Tenta novamente daqui a pouco.")
                 continue
             except Exception:
-                await report_error("Não consegui transcrever o áudio. Verifica MOSS e Parakeet.")
+                await report_error("Não consegui transcrever o áudio. Verifica Parakeet e MOSS.")
                 continue
             text = text.strip() if isinstance(text, str) else ""
             if not text:
-                await report_error("MOSS e Parakeet não conseguiram transcrever o áudio.")
+                await report_error("Parakeet e MOSS não conseguiram transcrever o áudio.")
                 continue
 
             user_content = None
