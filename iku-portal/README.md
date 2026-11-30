@@ -14,6 +14,8 @@ Portal `0.1.11` and Auth `0.2.0` were observed deployed on the VPS on 2026-11-14
 
 On 2026-11-30, both K3s nodes were `Ready` and all `iku` namespace pods were `Running`. Public checks returned HTTP 200 for the landing page, portal login, Nextcloud login, and Nextcloud status (`installed: true`, maintenance off, no DB upgrade pending). The live Google config endpoint returned HTTP 200 with `configured: true`; a browser rendered the Google Identity Services button after hydration. A fresh route check confirmed that `https://vps-4e5174e4.tail2931da.ts.net/login` returns HTTP 307 to canonical `https://app.iknowu.org/login`, which returns HTTP 200. The login page source redirects that tailnet host before rendering the Google client, so the Firebase `requestUri` is the canonical app origin; this should prevent the previously reported tailnet `origin_mismatch`. The actual credential exchange was not attempted, so Google sign-in remains unverified. If Google still reports `origin_mismatch` on the canonical host, the OAuth client's authorized JavaScript origins need review in Google Cloud Console.
 
+The production portal build was rerun locally after the origin-routing review: `npm run build` completed successfully, including design-token generation, Next.js production compilation, TypeScript, and dynamic route generation. The generator left no source diffs.
+
 ## Development
 
 ```powershell
