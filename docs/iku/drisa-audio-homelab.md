@@ -286,6 +286,8 @@ The laptop runtime config points STT MOSS primary and Parakeet fallback, TTS Kok
 
 The monthly restore-check CronJob has its first schedule on 2026-12-01 05:17 Europe/Paris. A Warning event refers to a manually named Job that is already absent; the backup and prune Jobs themselves completed successfully. This stale event does not establish a restore-check failure, and the scheduled monthly run still needs its first result.
 
+Follow-up at 2026-11-30 16:28 Europe/Paris: seven minutes after the homelab audio rollout, the node remained at 218m CPU (5%)/1,419 MiB (18%) and the audio pod at 1m CPU/3 MiB, confirming the earlier drop persisted after startup. The monthly CronJob has not run yet; the manual restore drill remains `Complete`.
+
 ### Homelab audio idle CPU correction — 2026-11-30 16:21 Europe/Paris
 
 The homelab audio pod stayed near 2 cores (2,008m) and 2,786 MiB while its recent logs showed health probes but no inference POSTs. Its server ConfigMap lacked the `idle_unload_ms` setting already present on the VPS. Added the same 180,000 ms idle-unload timeout to `deploy/k3s/drisa-audio.yaml`; server-side `kubectl diff` showed only this ConfigMap change. Applied the manifest and restarted only the homelab fallback audio Deployment. The new pod became `1/1 Running`, `/health` returned `ok`, and the model catalog still lists MOSS, Parakeet, and Kokoro as configured. With no model loaded, the subsequent sample showed the audio pod at 1m CPU/2 MiB and the homelab node at 543m CPU (13%)/1,433 MiB (18%), down from 2,307m (57%)/4,267 MiB (54%). This strongly ties the prior idle load to retaining the model; readings are instantaneous, and the 3-minute unload path was not forced with an extra model-loading test.
