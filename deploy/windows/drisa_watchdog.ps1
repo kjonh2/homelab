@@ -36,8 +36,8 @@ function Set-DrisaRuntimeEnvironment([bool]$GamingMode) {
     $env:DRISA_HOMELAB_AUDIO_URL = if ($config.homelab_audio_url) { $config.homelab_audio_url } else { 'http://127.0.0.1:8766/v1' }
     $env:DRISA_STT_ENGINE = if ($config.stt_engine) { $config.stt_engine } else { 'api' }
     $env:DRISA_TTS_ENGINE = if ($config.tts_engine) { $config.tts_engine } else { 'api' }
-    $env:DRISA_STT_MODEL = if ($config.stt_model) { $config.stt_model } else { 'parakeet' }
-    $env:DRISA_STT_FALLBACK_MODEL = if ($config.fallback_stt_model) { $config.fallback_stt_model } else { 'moss' }
+    $env:DRISA_STT_MODEL = if ($config.stt_model) { $config.stt_model } else { 'moss' }
+    $env:DRISA_STT_FALLBACK_MODEL = if ($config.fallback_stt_model) { $config.fallback_stt_model } else { 'parakeet' }
     $env:DRISA_STT_HOST = if ($config.stt_host) { $config.stt_host } else { 'pc' }
     $env:DRISA_STT_FALLBACK_HOST = if ($config.fallback_stt_host) { $config.fallback_stt_host } else { 'vps' }
     $env:DRISA_STT_LOCAL_FALLBACK_MODEL = if ($config.laptop_stt_fallback_model) { $config.laptop_stt_fallback_model } else { 'audio-cpp/audio.cpp-gguf/Parakeet-TDT-0.6B-v3-GGUF' }

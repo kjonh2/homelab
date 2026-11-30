@@ -20,8 +20,8 @@ try {
     $expected = @{
         DRISA_LLM_MODEL = 'lfm3-uncensored'
         DRISA_STT_ENGINE = 'api'
-        DRISA_STT_MODEL = 'parakeet'
-        DRISA_STT_FALLBACK_MODEL = 'moss'
+        DRISA_STT_MODEL = 'moss'
+        DRISA_STT_FALLBACK_MODEL = 'parakeet'
         DRISA_STT_FALLBACK_HOST = 'vps'
         DRISA_STT_LAPTOP_FALLBACK = 'false'
         DRISA_STT_LOCAL_FALLBACK_MODEL = 'audio-cpp/audio.cpp-gguf/Parakeet-TDT-0.6B-v3-GGUF'

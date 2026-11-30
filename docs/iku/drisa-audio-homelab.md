@@ -1,6 +1,8 @@
 # Drisa audio service and laptop Gaming mode
 
-Current route (2026-11-30): the live laptop config selects VPS `parakeet` as the primary STT model and VPS `moss` as its same-host fallback. Gaming mode also tries homelab Parakeet and then the laptop's Parakeet as the last fallback. The comparison used a Kokoro-generated synthetic Portuguese phrase: Parakeet completed in 5.01 seconds and MOSS in 26.29 seconds; MOSS preserved all four target keywords and Parakeet three. These figures include model-loading effects and are not a human-voice accuracy benchmark.
+Current route (2026-11-30): the live laptop config selects VPS `moss` as the primary STT model and VPS `parakeet` as its same-host fallback, matching the user's requested order. Gaming mode keeps inference off the laptop and tries the VPS models first, then homelab, then the configured laptop fallback only in normal mode. A Kokoro-generated synthetic Portuguese phrase took 26.29 seconds with MOSS and 5.01 seconds with Parakeet; MOSS preserved all four target keywords and Parakeet three. These figures include model-loading effects and are not a human-voice accuracy benchmark.
+
+At 12:46, the local config and Gaming overrides were corrected to MOSS → Parakeet, then the watchdog restarted the gateway. An authenticated loopback WebSocket catalog request returned `selected=moss` and both VPS models. They were unloaded at that moment because the VPS audio service unloads idle models after three minutes. The repository scripts and installed laptop copies have matching SHA-256 hashes.
 
 After the route update, the configured VPS Kokoro endpoint synthesized “Sistema pronto” and the laptop played the returned WAV successfully. This validates current TTS synthesis and local playback, not voice capture, STT accuracy on Kiko's speech, or Redmi playback.
 

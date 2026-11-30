@@ -188,8 +188,8 @@ DEFAULT_CONFIG = {
     "audio_url": "http://127.0.0.1:8767/v1",
     "stt_url": "http://127.0.0.1:8767/v1",
     "stt_host": "vps",
-    "stt_model": "parakeet",
-    "fallback_stt_model": "moss",
+    "stt_model": "moss",
+    "fallback_stt_model": "parakeet",
     "fallback_stt_host": "vps",
     "fallback_stt_url": "http://127.0.0.1:8767/v1",
     "laptop_stt_fallback": True,
@@ -339,8 +339,8 @@ def _unsloth_cfg():
         "llm_url": llm_url,
         "llm_key": llm_key,
         "llm_fallback_url": os.environ.get("DRISA_LLM_FALLBACK_URL", cfg.get("llm_fallback_url", local_url)).strip().rstrip("/"),
-        "stt_model": model_id(os.environ.get("DRISA_STT_MODEL", cfg.get("stt_model")), "parakeet", stt_host),
-        "fallback_stt_model": model_id(os.environ.get("DRISA_STT_FALLBACK_MODEL", cfg.get("fallback_stt_model")), "moss", fallback_stt_host),
+        "stt_model": model_id(os.environ.get("DRISA_STT_MODEL", cfg.get("stt_model")), "moss", stt_host),
+        "fallback_stt_model": model_id(os.environ.get("DRISA_STT_FALLBACK_MODEL", cfg.get("fallback_stt_model")), "parakeet", fallback_stt_host),
         "llm_model": os.environ.get("DRISA_LLM_MODEL", cfg.get("llm_model", "AtomicChat/LFM3-1.7B-Uncensored-GGUF")),
         "tts_model": model_id(os.environ.get("DRISA_TTS_MODEL", cfg.get("tts_model")), "kokoro", tts_host),
         "tts_voice": os.environ.get("DRISA_TTS_VOICE", cfg.get("tts_voice", "pf_dora")),
@@ -688,8 +688,8 @@ def _save_model_selection(host: str, category: str, model_id: str) -> None:
             os.environ["DRISA_TTS_MODEL"] = model_id
             os.environ["DRISA_TTS_URL"] = cfg["tts_url"]
         elif category == "stt" and host == "homelab":
-            previous_model = _normalize_audio_model(cfg.get("stt_model"), "parakeet")
-            fallback_model = _normalize_audio_model(cfg.get("fallback_stt_model"), "moss")
+            previous_model = _normalize_audio_model(cfg.get("stt_model"), "moss")
+            fallback_model = _normalize_audio_model(cfg.get("fallback_stt_model"), "parakeet")
             if model_id != previous_model and fallback_model == model_id:
                 cfg["fallback_stt_model"] = previous_model
                 os.environ["DRISA_STT_FALLBACK_MODEL"] = previous_model
@@ -706,8 +706,8 @@ def _save_model_selection(host: str, category: str, model_id: str) -> None:
             os.environ["DRISA_TTS_URL"] = cfg["tts_url"]
         elif category in ("stt", "tts") and host == "vps":
             if category == "stt":
-                previous_model = _normalize_audio_model(cfg.get("stt_model"), "parakeet")
-                fallback_model = _normalize_audio_model(cfg.get("fallback_stt_model"), "moss")
+                previous_model = _normalize_audio_model(cfg.get("stt_model"), "moss")
+                fallback_model = _normalize_audio_model(cfg.get("fallback_stt_model"), "parakeet")
                 if model_id != previous_model and fallback_model == model_id:
                     cfg["fallback_stt_model"] = previous_model
                     os.environ["DRISA_STT_FALLBACK_MODEL"] = previous_model

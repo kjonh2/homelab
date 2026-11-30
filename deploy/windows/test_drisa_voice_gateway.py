@@ -84,8 +84,8 @@ class Lfm3OmniTests(unittest.TestCase):
 
 class ModelCatalogTests(unittest.TestCase):
     def test_default_stt_order_is_vps_parakeet_then_vps_moss(self):
-        self.assertEqual(gateway.DEFAULT_CONFIG["stt_model"], "parakeet")
-        self.assertEqual(gateway.DEFAULT_CONFIG["fallback_stt_model"], "moss")
+        self.assertEqual(gateway.DEFAULT_CONFIG["stt_model"], "moss")
+        self.assertEqual(gateway.DEFAULT_CONFIG["fallback_stt_model"], "parakeet")
         self.assertEqual(gateway.DEFAULT_CONFIG["stt_host"], "vps")
         self.assertEqual(gateway.DEFAULT_CONFIG["fallback_stt_host"], "vps")
 
@@ -989,13 +989,13 @@ class AudioPayloadTests(unittest.TestCase):
                 "DRISA_STT_URL": "https://vps.example/v1",
                 "DRISA_STT_FALLBACK_URL": "https://vps.example/v1",
                 "DRISA_STT_HOST": "vps", "DRISA_STT_FALLBACK_HOST": "vps",
-                "DRISA_STT_MODEL": "parakeet", "DRISA_STT_FALLBACK_MODEL": "moss",
+                "DRISA_STT_MODEL": "moss", "DRISA_STT_FALLBACK_MODEL": "parakeet",
                 "DRISA_STT_LOCAL_FALLBACK_MODEL": "local-parakeet",
             }),
         ):
             resolved = gateway._unsloth_cfg()
-        self.assertEqual((resolved["stt_host"], resolved["stt_model"]), ("vps", "parakeet"))
-        self.assertEqual((resolved["fallback_stt_host"], resolved["fallback_stt_model"]), ("vps", "moss"))
+        self.assertEqual((resolved["stt_host"], resolved["stt_model"]), ("vps", "moss"))
+        self.assertEqual((resolved["fallback_stt_host"], resolved["fallback_stt_model"]), ("vps", "parakeet"))
         self.assertEqual(resolved["laptop_stt_fallback_model"], "local-parakeet")
 
     def test_stt_tries_vps_models_then_homelab_models_before_laptop(self):
@@ -1005,8 +1005,8 @@ class AudioPayloadTests(unittest.TestCase):
             "homelab_audio_url": "https://homelab.example/v1",
             "stt_url": "https://vps.example/v1",
             "fallback_stt_url": "https://vps.example/v1",
-            "stt_host": "vps", "stt_model": "parakeet",
-            "fallback_stt_host": "vps", "fallback_stt_model": "moss",
+            "stt_host": "vps", "stt_model": "moss",
+            "fallback_stt_host": "vps", "fallback_stt_model": "parakeet",
             "laptop_stt_fallback": True,
         })
         with (
@@ -1016,7 +1016,7 @@ class AudioPayloadTests(unittest.TestCase):
                 "DRISA_STT_ENGINE": "api", "DRISA_STT_HOST": "vps",
                 "DRISA_STT_FALLBACK_HOST": "vps", "DRISA_STT_URL": "https://vps.example/v1",
                 "DRISA_STT_FALLBACK_URL": "https://vps.example/v1",
-                "DRISA_STT_MODEL": "parakeet", "DRISA_STT_FALLBACK_MODEL": "moss",
+                "DRISA_STT_MODEL": "moss", "DRISA_STT_FALLBACK_MODEL": "parakeet",
                 "DRISA_AUDIO_URL": "https://vps.example/v1",
                 "DRISA_HOMELAB_AUDIO_URL": "https://homelab.example/v1",
                 "DRISA_STT_LAPTOP_FALLBACK": "true",
@@ -1026,7 +1026,7 @@ class AudioPayloadTests(unittest.TestCase):
         self.assertEqual(result, "laptop result")
         self.assertEqual(
             [(call.kwargs["host"], call.args[1]) for call in transcribe.call_args_list],
-            [("vps", "parakeet"), ("vps", "moss"), ("homelab", "parakeet"), ("homelab", "moss"), ("pc", "audio-cpp/audio.cpp-gguf/Parakeet-TDT-0.6B-v3-GGUF")],
+            [("vps", "moss"), ("vps", "parakeet"), ("homelab", "moss"), ("homelab", "parakeet"), ("pc", "audio-cpp/audio.cpp-gguf/Parakeet-TDT-0.6B-v3-GGUF")],
         )
 
     def test_gaming_route_never_uses_laptop_stt_when_local_fallback_is_disabled(self):
@@ -1034,8 +1034,8 @@ class AudioPayloadTests(unittest.TestCase):
         config.update({
             "audio_url": "https://vps.example/v1", "homelab_audio_url": "https://homelab.example/v1",
             "stt_url": "https://vps.example/v1", "fallback_stt_url": "https://vps.example/v1",
-            "stt_host": "vps", "stt_model": "parakeet", "fallback_stt_host": "vps",
-            "fallback_stt_model": "moss", "laptop_stt_fallback": False,
+            "stt_host": "vps", "stt_model": "moss", "fallback_stt_host": "vps",
+            "fallback_stt_model": "parakeet", "laptop_stt_fallback": False,
         })
         with (
             patch.object(gateway, "load_config", return_value=config),
@@ -1043,7 +1043,7 @@ class AudioPayloadTests(unittest.TestCase):
             patch.dict(os.environ, {
                 "DRISA_STT_ENGINE": "api", "DRISA_STT_HOST": "vps", "DRISA_STT_FALLBACK_HOST": "vps",
                 "DRISA_STT_URL": "https://vps.example/v1", "DRISA_STT_FALLBACK_URL": "https://vps.example/v1",
-                "DRISA_STT_MODEL": "parakeet", "DRISA_STT_FALLBACK_MODEL": "moss",
+                "DRISA_STT_MODEL": "moss", "DRISA_STT_FALLBACK_MODEL": "parakeet",
                 "DRISA_AUDIO_URL": "https://vps.example/v1", "DRISA_HOMELAB_AUDIO_URL": "https://homelab.example/v1",
                 "DRISA_STT_LAPTOP_FALLBACK": "false",
             }),
