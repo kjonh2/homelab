@@ -1,6 +1,5 @@
 package com.iknowu.app.homestatus
 
-import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -10,6 +9,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.fragment.app.Fragment
+import androidx.core.content.ContextCompat
 import com.iknowu.app.R
 import java.text.DateFormat
 import java.util.Date
@@ -88,7 +88,10 @@ class HomeStatusFragment : Fragment() {
         )
         binding.homeStatusServices.removeAllViews()
         if (snapshot.services.isEmpty()) {
-            binding.homeStatusServices.addView(serviceLabel(getString(R.string.home_status_no_services), "#9C9CC0"))
+            binding.homeStatusServices.addView(serviceLabel(
+                getString(R.string.home_status_no_services),
+                ContextCompat.getColor(requireContext(), R.color.iku_muted),
+            ))
             return
         }
         snapshot.services.sortedBy { it.name }.forEach { service ->
@@ -101,12 +104,14 @@ class HomeStatusFragment : Fragment() {
             val title = TextView(requireContext()).apply {
                 text = "${if (service.up) "●" else "○"}  ${service.name}"
                 textSize = 14f
-                setTextColor(Color.parseColor(if (service.up) "#4ADE80" else "#F87171"))
+                setTextColor(ContextCompat.getColor(
+                    requireContext(), if (service.up) R.color.iku_positive else R.color.iku_danger,
+                ))
             }
             val detail = TextView(requireContext()).apply {
                 text = "${service.description} · ${if (service.up) "Disponível" else "Sem resposta"}"
                 textSize = 12f
-                setTextColor(Color.parseColor("#B8B6CA"))
+                setTextColor(ContextCompat.getColor(requireContext(), R.color.iku_muted))
                 setPadding(dp(22), dp(3), 0, 0)
             }
             row.addView(title)
@@ -117,10 +122,10 @@ class HomeStatusFragment : Fragment() {
         }
     }
 
-    private fun serviceLabel(text: String, color: String) = TextView(requireContext()).apply {
+    private fun serviceLabel(text: String, color: Int) = TextView(requireContext()).apply {
         this.text = text
         textSize = 12f
-        setTextColor(Color.parseColor(color))
+        setTextColor(color)
         setPadding(dp(4), dp(8), dp(4), dp(8))
     }
 

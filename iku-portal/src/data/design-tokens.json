@@ -1,6 +1,6 @@
 {
   "$schema": "./design-tokens.schema.json",
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "colors": {
     "background": "#0b0b11",
     "surface": "#12121b",
@@ -11,7 +11,8 @@
     "primary": "#9c7bff",
     "primaryStrong": "#7654e8",
     "positive": "#8ce3cb",
-    "attention": "#e8be73"
+    "attention": "#e8be73",
+    "danger": "#f87171"
   },
   "fonts": {
     "body": "DM Sans",

@@ -37,7 +37,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
-                android:textColor="#F2EFFF"
+                android:textColor="@color/iku_text"
                 android:textSize="20sp"
                 android:textStyle="bold" />
 
@@ -46,7 +46,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:textColor="#A797D9"
+                android:textColor="@color/iku_primary"
                 android:textSize="@dimen/iku_text_body" />
         </LinearLayout>
 
@@ -56,7 +56,7 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="8dp"
             android:text="Sessão Iku ainda não ligada"
-            android:textColor="#A797D9"
+            android:textColor="@color/iku_primary"
             android:textSize="@dimen/iku_text_body" />
 
         <Button
@@ -64,9 +64,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="10dp"
-            android:backgroundTint="#5D43B5"
+            android:backgroundTint="@color/iku_primary_strong"
             android:text="Ligar sessão Iku"
-            android:textColor="#FFFFFF" />
+            android:textColor="@color/iku_text" />
 
         <!-- Botão Terminar Sessão -->
         <Button
@@ -74,9 +74,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="24dp"
-            android:backgroundTint="#7C4DFF"
+            android:backgroundTint="@color/iku_primary"
             android:text="Terminar Sessão"
-            android:textColor="#FFFFFF" />
+            android:textColor="@color/iku_text" />
 
         <!-- Secção de notificações -->
         <TextView
@@ -85,7 +85,7 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="8dp"
             android:text="Notificações do Homelab"
-            android:textColor="#B79CFF"
+            android:textColor="@color/iku_primary"
             android:textSize="@dimen/iku_text_body_large"
             android:textStyle="bold" />
 
@@ -95,7 +95,7 @@
             android:layout_height="wrap_content"
             android:padding="8dp"
             android:text="Sem notificações por agora."
-            android:textColor="#8C7FB8"
+            android:textColor="@color/iku_muted"
             android:textSize="14sp"
             android:visibility="gone" />
 

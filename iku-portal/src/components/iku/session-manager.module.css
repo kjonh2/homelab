@@ -8,7 +8,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  color: #9997a9;
+  color: var(--muted);
   font-size: 12px;
 }
 
@@ -38,7 +38,7 @@
 }
 
 .meta {
-  color: #9997a9;
+  color: var(--muted);
   font-size: 11px;
 }
 

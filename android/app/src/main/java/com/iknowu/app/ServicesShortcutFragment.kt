@@ -2,7 +2,6 @@ package com.iknowu.app
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
@@ -84,9 +83,9 @@ class ServicesShortcutFragment : Fragment() {
             } else {
                 cardBinding.estadoTexto.text = estado
                 val corDot = if (servico.estadoOk) {
-                    ContextCompat.getColor(requireContext(), android.R.color.holo_green_light)
+                    ContextCompat.getColor(requireContext(), R.color.iku_positive)
                 } else {
-                    Color.parseColor("#FFA500")
+                    ContextCompat.getColor(requireContext(), R.color.iku_attention)
                 }
                 cardBinding.estadoDot.background?.setTint(corDot)
             }

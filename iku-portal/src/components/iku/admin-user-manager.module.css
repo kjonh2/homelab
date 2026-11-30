@@ -8,9 +8,9 @@
   display: grid;
   gap: 14px;
   padding: 18px;
-  border: 1px solid #9c7bff2b;
+  border: 1px solid color-mix(in srgb, var(--purple) 17%, transparent);
   border-radius: 14px;
-  background: #111019;
+  background: var(--panel);
 }
 
 .panel h2,
@@ -24,7 +24,7 @@
 .inviteSecret p,
 .meta {
   margin: 0;
-  color: #9997a9;
+  color: var(--muted);
   font-size: 11px;
   line-height: 1.6;
 }
@@ -32,7 +32,7 @@
 .field {
   display: grid;
   gap: 7px;
-  color: #d8d5e2;
+  color: var(--text);
   font-size: 12px;
 }
 
@@ -41,10 +41,10 @@
   min-width: 0;
   height: 42px;
   padding: 0 12px;
-  border: 1px solid #333141;
+  border: 1px solid var(--line);
   border-radius: 9px;
-  color: #f3f0fa;
-  background: #0c0c13;
+  color: var(--text);
+  background: var(--bg);
   font: inherit;
 }
 
@@ -83,7 +83,7 @@
   padding: 15px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: linear-gradient(145deg, #14141e, #111119);
+  background: linear-gradient(145deg, var(--panel-2), var(--panel));
 }
 
 .identity {
@@ -98,7 +98,7 @@
 }
 
 .meta code {
-  color: #cbbcff;
+  color: var(--purple);
 }
 
 .actions {
@@ -110,9 +110,9 @@
 }
 
 .warning {
-  color: #e3cf9f;
-  border-color: #e8be7333;
-  background: #e8be730b;
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 20%, transparent);
+  background: color-mix(in srgb, var(--amber) 4%, transparent);
 }
 
 .oidcLink {

@@ -10,6 +10,7 @@
     <color name="iku_primary_strong">#FF7654E8</color>
     <color name="iku_positive">#FF8CE3CB</color>
     <color name="iku_attention">#FFE8BE73</color>
+    <color name="iku_danger">#FFF87171</color>
     <dimen name="iku_text_caption">12sp</dimen>
     <dimen name="iku_text_body">14sp</dimen>
     <dimen name="iku_text_body_large">16sp</dimen>

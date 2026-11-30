@@ -80,7 +80,7 @@
             android:layout_marginTop="@dimen/iku_space_xs"
             android:layout_marginBottom="@dimen/iku_space_lg"
             android:text=""
-            android:textColor="#F87171"
+            android:textColor="@color/iku_danger"
             android:textSize="@dimen/iku_text_caption" />
     </LinearLayout>
 </ScrollView>

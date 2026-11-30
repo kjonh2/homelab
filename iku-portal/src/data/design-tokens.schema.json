@@ -5,16 +5,17 @@
   "required": ["$schema", "schemaVersion", "colors", "fonts", "typeScale", "spacing", "radii"],
   "properties": {
     "$schema": { "const": "./design-tokens.schema.json" },
-    "schemaVersion": { "const": 2 },
+    "schemaVersion": { "const": 3 },
     "colors": {
       "type": "object",
-      "required": ["background", "surface", "surfaceRaised", "border", "text", "muted", "primary", "primaryStrong", "positive", "attention"],
+      "required": ["background", "surface", "surfaceRaised", "border", "text", "muted", "primary", "primaryStrong", "positive", "attention", "danger"],
       "properties": {
         "background": { "$ref": "#/$defs/color" }, "surface": { "$ref": "#/$defs/color" },
         "surfaceRaised": { "$ref": "#/$defs/color" }, "border": { "$ref": "#/$defs/color" },
         "text": { "$ref": "#/$defs/color" }, "muted": { "$ref": "#/$defs/color" },
         "primary": { "$ref": "#/$defs/color" }, "primaryStrong": { "$ref": "#/$defs/color" },
-        "positive": { "$ref": "#/$defs/color" }, "attention": { "$ref": "#/$defs/color" }
+        "positive": { "$ref": "#/$defs/color" }, "attention": { "$ref": "#/$defs/color" },
+        "danger": { "$ref": "#/$defs/color" }
       },
       "additionalProperties": false
     },

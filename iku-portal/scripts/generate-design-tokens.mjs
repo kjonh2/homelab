@@ -8,7 +8,7 @@ const repoDir = path.resolve(portalDir, "..");
 const sourcePath = path.join(portalDir, "src/data/design-tokens.json");
 const data = JSON.parse(await readFile(sourcePath, "utf8"));
 
-if (data.schemaVersion !== 2 || data.$schema !== "./design-tokens.schema.json") {
+if (data.schemaVersion !== 3 || data.$schema !== "./design-tokens.schema.json") {
   throw new Error("Unsupported design token schema version.");
 }
 
@@ -23,6 +23,7 @@ const tokenNames = {
   primaryStrong: "purple-2",
   positive: "mint",
   attention: "amber",
+  danger: "danger",
 };
 const colorEntries = Object.entries(tokenNames).map(([sourceName, cssName]) => {
   const value = data.colors?.[sourceName];
@@ -74,6 +75,7 @@ const androidNames = {
   primaryStrong: "iku_primary_strong",
   positive: "iku_positive",
   attention: "iku_attention",
+  danger: "iku_danger",
 };
 const xmlEscape = (value) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 const xml = [

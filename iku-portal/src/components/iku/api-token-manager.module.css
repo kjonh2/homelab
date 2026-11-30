@@ -14,15 +14,15 @@
   display: grid;
   gap: 14px;
   padding: 18px;
-  border: 1px solid #9c7bff2b;
+  border: 1px solid color-mix(in srgb, var(--purple) 17%, transparent);
   border-radius: 14px;
-  background: #111019;
+  background: var(--panel);
 }
 
 .field {
   display: grid;
   gap: 7px;
-  color: #d8d5e2;
+  color: var(--text);
   font-size: 12px;
 }
 
@@ -32,18 +32,18 @@
   min-width: 0;
   height: 40px;
   padding: 0 12px;
-  border: 1px solid #333141;
+  border: 1px solid var(--line);
   border-radius: 9px;
   outline: none;
-  color: #f3f0fa;
-  background: #0c0c13;
+  color: var(--text);
+  background: var(--bg);
   font: inherit;
 }
 
 .field input:focus,
 .field select:focus,
 .secretRow input:focus {
-  border-color: #9c7bff;
+  border-color: var(--purple);
 }
 
 .scopes {
@@ -56,7 +56,7 @@
 
 .scopes legend {
   margin-bottom: 9px;
-  color: #d8d5e2;
+  color: var(--text);
   font-size: 12px;
 }
 
@@ -66,19 +66,19 @@
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
-  border: 1px solid #333141;
+  border: 1px solid var(--line);
   border-radius: 9px;
-  color: #e3e0ea;
+  color: var(--text);
   font-size: 12px;
 }
 
 .scopes input {
-  accent-color: #a98aff;
+  accent-color: var(--purple);
 }
 
 .scopes code,
 .prefix code {
-  color: #bfb0f2;
+  color: var(--purple);
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 10px;
 }
@@ -91,7 +91,7 @@
 }
 
 .toolbar h3 {
-  color: #eeebf5;
+  color: var(--text);
   font-size: 15px;
 }
 
@@ -116,7 +116,7 @@
 .meta,
 .secret p {
   margin: 0;
-  color: #9997a9;
+  color: var(--muted);
   font-size: 11px;
   line-height: 1.55;
   overflow-wrap: anywhere;
@@ -132,7 +132,7 @@
 }
 
 .secret label {
-  color: #f0eaff;
+  color: var(--text);
   font-size: 12px;
 }
 

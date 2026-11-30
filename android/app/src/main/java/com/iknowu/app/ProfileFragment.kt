@@ -1,7 +1,6 @@
 package com.iknowu.app
 
 import android.content.Intent
-import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -14,6 +13,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.fragment.app.Fragment
+import androidx.core.content.ContextCompat
 import com.google.firebase.auth.FirebaseAuth
 import com.iknowu.app.databinding.FragmentProfileBinding
 import java.text.SimpleDateFormat
@@ -107,7 +107,7 @@ class ProfileFragment : Fragment() {
     private fun styleAvatar() {
         val d = GradientDrawable()
         d.shape = GradientDrawable.OVAL
-        d.setColor(Color.parseColor("#5E35B1"))
+        d.setColor(ContextCompat.getColor(requireContext(), R.color.iku_primary_strong))
         binding.avatarInitials.background = d
     }
 
@@ -127,14 +127,16 @@ class ProfileFragment : Fragment() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(10))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1E1930"))
+                setColor(ContextCompat.getColor(ctx, R.color.iku_surface_raised))
                 cornerRadius = dp(10).toFloat()
             }
         }
 
         val dot = TextView(ctx).apply {
             text = "●"
-            setTextColor(if (item.urgent) Color.parseColor("#FF5370") else Color.parseColor("#7C4DFF"))
+            setTextColor(ContextCompat.getColor(
+                ctx, if (item.urgent) R.color.iku_danger else R.color.iku_primary,
+            ))
             setPadding(0, 0, dp(10), 0)
             textSize = 14f
         }
@@ -142,18 +144,18 @@ class ProfileFragment : Fragment() {
         val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         col.addView(TextView(ctx).apply {
             text = item.title
-            setTextColor(Color.parseColor("#F2EFFF"))
+            setTextColor(ContextCompat.getColor(ctx, R.color.iku_text))
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
         })
         col.addView(TextView(ctx).apply {
             text = item.message
-            setTextColor(Color.parseColor("#A797D9"))
+            setTextColor(ContextCompat.getColor(ctx, R.color.iku_primary))
             textSize = 13f
         })
         col.addView(TextView(ctx).apply {
             text = formatDate(item.at)
-            setTextColor(Color.parseColor("#6E5FA0"))
+            setTextColor(ContextCompat.getColor(ctx, R.color.iku_muted))
             textSize = 11f
             setPadding(0, dp(2), 0, 0)
         })
