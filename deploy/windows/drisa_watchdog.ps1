@@ -3,6 +3,8 @@ $drisaDir = Join-Path $env:USERPROFILE 'workspace\drisa'
 $logFile = Join-Path $drisaDir 'startup.log'
 $gatewayPidFile = Join-Path $drisaDir 'drisa_gateway.pid'
 $voicePidFile = Join-Path $drisaDir 'drisa_voice.pid'
+$codexCliPathFile = Join-Path $drisaDir 'drisa_codex_cli_path.txt'
+$script:DrisaCodexCliChanged = $false
 $pythonExe = Join-Path $drisaDir 'venv\Scripts\python.exe'
 $gatewayScript = Join-Path $drisaDir 'drisa_voice_gateway.py'
 $normalVoiceScript = Join-Path $drisaDir 'drisa_main.py'
@@ -60,6 +62,32 @@ function Set-DrisaRuntimeEnvironment([bool]$GamingMode) {
     $env:DRISA_TTS_LOCAL_FALLBACK_MODEL = if ($config.laptop_tts_fallback_model) { $config.laptop_tts_fallback_model } else { 'audio-cpp/audio.cpp-gguf/Kokoro-82M-GGUF' }
     $env:DRISA_TTS_VOICE = if ($config.tts_voice) { $config.tts_voice } else { 'pf_dora' }
     $env:DRISA_AUDIO_KEY = if ($config.audio_key) { $config.audio_key } else { '' }
+
+    # Scheduled tasks can inherit a PATH that omits the Codex desktop package.
+    # Resolve the current package install location so both Drisa processes can
+    # delegate explicit "Codex: ..." requests after a Codex app update.
+    $codexExe = (Get-Command codex.exe -ErrorAction SilentlyContinue).Source
+    if (-not $codexExe) {
+        $codexPackage = Get-AppxPackage -Name 'OpenAI.Codex' -ErrorAction SilentlyContinue |
+            Sort-Object Version -Descending | Select-Object -First 1
+        if ($codexPackage) {
+            $candidate = Join-Path $codexPackage.InstallLocation 'app\resources\codex.exe'
+            if (Test-Path -LiteralPath $candidate) { $codexExe = $candidate }
+        }
+    }
+    if ($codexExe -and (Test-Path -LiteralPath $codexExe)) {
+        $env:DRISA_CODEX_CLI = $codexExe
+    } else {
+        $codexExe = ''
+        Remove-Item Env:DRISA_CODEX_CLI -ErrorAction SilentlyContinue
+    }
+    $previousCodexExe = if (Test-Path -LiteralPath $codexCliPathFile) {
+        (Get-Content -LiteralPath $codexCliPathFile -Raw).Trim()
+    } else { '' }
+    if ($previousCodexExe -ne $codexExe) {
+        Set-Content -LiteralPath $codexCliPathFile -Value $codexExe -Encoding utf8
+        $script:DrisaCodexCliChanged = $true
+    }
 
     $keyPath = Join-Path $drisaDir 'unsloth.key'
     if (Test-Path -LiteralPath $keyPath) {
@@ -258,6 +286,14 @@ function Get-DrisaProcesses([string]$ScriptPath) {
 
 function Ensure-DrisaProcess([string]$ScriptPath, [string]$PidFile, [string]$Name) {
     $running = @(Get-DrisaProcesses $ScriptPath)
+    if ($script:DrisaCodexCliChanged -and $running.Count -gt 0 -and $Name -in @('gateway', 'voice listener')) {
+        Write-DrisaWatchdogLog "$Name restarting to refresh Codex CLI executable path"
+        foreach ($process in $running) {
+            Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
+        }
+        Start-Sleep -Seconds 2
+        $running = @(Get-DrisaProcesses $ScriptPath)
+    }
     if ($running.Count -gt 1) {
         $processIds = @{}
         foreach ($process in $running) { $processIds[[int]$process.ProcessId] = $true }
