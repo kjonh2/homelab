@@ -13,6 +13,7 @@ from cryptography.fernet import Fernet
 logger = logging.getLogger("drisa.memory")
 CONTEXT_TARGET = 0.30
 CONTEXT_TRIGGER = 0.50
+IMAGE_CONTEXT_TOKEN_RESERVE = 1024
 DEFAULT_CONVERSATION_ID = "kiko-main"
 
 
@@ -129,6 +130,11 @@ def _render_and_count(base_url, key, model, messages):
     tokenized.raise_for_status()
     body = tokenized.json()
     token_count = len(body.get("tokens", []))
+    image_count = sum(
+        1 for message in messages if isinstance(message.get("content"), list)
+        for part in message["content"] if isinstance(part, dict) and part.get("type") == "image_url"
+    )
+    token_count += image_count * IMAGE_CONTEXT_TOKEN_RESERVE
     if props is None:
         props = requests.get(control_url + "/props", params={"model": model}, headers=headers, timeout=10)
         props.raise_for_status()
@@ -139,62 +145,124 @@ def _render_and_count(base_url, key, model, messages):
     return token_count, context_size
 
 
-def _summarize(messages, base_url, key, model, n_ctx, request_timeout=90):
-    """Summarize old conversation in token-bounded chunks; preserve recent turns."""
+def _summarize(messages, base_url, key, model, n_ctx, request_timeout=90, pending_count=1):
+    """Summarize archived turns in bounded chunks, preserving recent complete turns."""
+    if pending_count < 1 or pending_count >= len(messages):
+        raise ValueError("Número inválido de mensagens pendentes para compactação")
     system = messages[0]
     summary = next((m["content"] for m in messages[1:] if m.get("name") == "drisa_memory_summary"), "")
-    turns = [m for m in messages[1:-1] if m.get("name") != "drisa_memory_summary"]
-    pending_user = messages[-1]
+    pending = messages[-pending_count:]
+    turns = [m for m in messages[1:-pending_count] if m.get("name") != "drisa_memory_summary"]
+    if len(turns) % 2:
+        raise ValueError("O histórico a compactar não contém pares completos de turnos")
+
     keep = []
-    # Preserve newest complete turns, aiming at 30% including the next user message and reply reserve.
-    for i in range(len(turns) - 2, -1, -2):
-        pair = turns[i:i + 2]
-        # Count accumulated recent turns and the pending user message together.
-        # Counting each pair separately can keep every turn and exceed the target.
-        candidate = pair + keep
-        trial = [system] + ([{"role": "system", "name": "drisa_memory_summary", "content": summary}] if summary else []) + candidate + [pending_user]
+    # Find the newest complete turns that fit the 30% post-compaction target.
+    low, high = 0, len(turns) // 2
+    while low < high:
+        pairs = (low + high + 1) // 2
+        candidate = turns[len(turns) - pairs * 2:] + keep
+        trial = [system]
+        if summary:
+            trial.append({"role": "system", "name": "drisa_memory_summary", "content": summary})
+        trial.extend(candidate)
+        trial.extend(pending)
         try:
             count, _ = _render_and_count(base_url, key, model, trial)
         except Exception:
-            break
+            high = pairs - 1
+            continue
         if count + 256 <= int(n_ctx * CONTEXT_TARGET):
-            keep = candidate
+            low = pairs
         else:
-            break
+            high = pairs - 1
+    if low:
+        keep = turns[-low * 2:]
     old = turns[:len(turns) - len(keep)] if keep else turns
     if not old:
         return messages, summary, False, 0
-    # Incremental chunks stay under half of the model context including summary instruction/output.
+
+    instruction = {
+        "role": "system",
+        "content": "Resume fielmente em português de Portugal. Preserva preferências duradouras, factos do projeto, decisões e pedidos pendentes. Exclui credenciais, chaves, códigos e detalhes transitórios. Máximo 250 tokens.",
+    }
     compacted = summary
-    chunks, chunk = [], []
-    for message in old:
-        candidate = chunk + [message]
-        probe = [system, {"role": "system", "content": "Resume fielmente em português de Portugal. Preserva preferências duradouras, factos do projeto, decisões e pedidos pendentes. Exclui credenciais, chaves, códigos e detalhes transitórios. Máximo 250 tokens."}, *candidate]
-        try:
+    offset = 0
+    threshold = int(n_ctx * CONTEXT_TRIGGER)
+    output_reserve = 256
+
+    # Exponential search followed by binary search bounds the number of remote
+    # tokenizer calls per chunk; measuring every growing prefix is O(n²) work.
+    while offset < len(old):
+        remaining = len(old) - offset
+
+        def count_prefix(size):
+            probe = [system]
+            if compacted:
+                probe.append({"role": "system", "content": "Resumo anterior (atualiza sem perder factos duradouros): " + compacted})
+            probe.append(instruction)
+            probe.extend(old[offset:offset + size])
             count, _ = _render_and_count(base_url, key, model, probe)
-        except Exception:
-            count = int(n_ctx)
-        if chunk and count + 256 > int(n_ctx * CONTEXT_TRIGGER):
-            chunks.append(chunk)
-            chunk = [message]
+            return count
+
+        fitting = 0
+        probe_size = 1
+        first_over = None
+        while probe_size <= remaining:
+            count = count_prefix(probe_size)
+            if count + output_reserve <= threshold:
+                fitting = probe_size
+                if probe_size == remaining:
+                    break
+                probe_size = min(probe_size * 2, remaining)
+            else:
+                first_over = probe_size
+                break
+
+        if first_over is not None and fitting:
+            low, high = fitting + 1, first_over - 1
+            while low <= high:
+                middle = (low + high) // 2
+                count = count_prefix(middle)
+                if count + output_reserve <= threshold:
+                    fitting = middle
+                    low = middle + 1
+                else:
+                    high = middle - 1
+
+        if fitting:
+            chunk_size = fitting
         else:
-            chunk = candidate
-    if chunk:
-        chunks.append(chunk)
-    for part in chunks:
+            # A single unusually large message may exceed the 50% chunk target,
+            # but must still leave room for the summary completion in the model.
+            count = count_prefix(1) if first_over is not None else count_prefix(remaining)
+            if count + output_reserve >= n_ctx:
+                raise ValueError("Uma mensagem excede o contexto disponível para resumo")
+            chunk_size = 1
+
+        part = old[offset:offset + chunk_size]
         prompt_messages = [system]
         if compacted:
             prompt_messages.append({"role": "system", "content": "Resumo anterior (atualiza sem perder factos duradouros): " + compacted})
-        prompt_messages.append({"role": "system", "content": "Resume fielmente em português de Portugal. Preserva preferências duradouras, factos do projeto, decisões e pedidos pendentes. Exclui credenciais, chaves, códigos e detalhes transitórios. Máximo 250 tokens."})
+        prompt_messages.append(instruction)
         prompt_messages.extend(part)
-        response = requests.post(base_url + "/chat/completions", json={"model": model, "messages": prompt_messages, "max_tokens": 280, "temperature": 0.2, "reasoning": {"effort": "none"}}, headers=_api_headers(key), timeout=request_timeout)
+        response = requests.post(
+            base_url + "/chat/completions",
+            json={"model": model, "messages": prompt_messages, "max_tokens": output_reserve,
+                  "temperature": 0.2, "reasoning": {"effort": "none"}, "enable_thinking": False},
+            headers=_api_headers(key), timeout=request_timeout,
+        )
         response.raise_for_status()
         compacted = response.json()["choices"][0]["message"]["content"].strip()
+        if not compacted:
+            raise ValueError("O modelo devolveu um resumo vazio")
+        offset += chunk_size
+
     out = [system]
     if compacted:
         out.append({"role": "system", "name": "drisa_memory_summary", "content": compacted})
     out.extend(keep)
-    out.append(pending_user)
+    out.extend(pending)
     return out, compacted, True, len(old)
 
 
@@ -205,9 +273,41 @@ def _summary_cursor(rows, summarized_count: int, current_cursor: int) -> int:
     return rows[summarized_count - 1][0] if summarized_count else current_cursor
 
 
+def store_turn(user_text: str, assistant_text: str, *, conversation_id: str = DEFAULT_CONVERSATION_ID) -> bool:
+    """Persist an externally delegated turn using the same encrypted PostgreSQL history."""
+    from uuid import uuid4
+
+    conn = None
+    try:
+        config, cipher = _settings()
+        conn = _connect(config)
+        _ensure_schema(conn)
+        conn.execute("INSERT INTO drisa_conversations(conversation_id) VALUES (%s) ON CONFLICT DO NOTHING", (conversation_id,))
+        conn.execute("SET LOCAL lock_timeout = '45s'")
+        conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (conversation_id,))
+        turn_id = uuid4()
+        conn.execute(
+            "INSERT INTO drisa_messages(conversation_id,turn_id,role,content_ciphertext,token_count) "
+            "VALUES (%s,%s,'user',%s,0),(%s,%s,'assistant',%s,0)",
+            (conversation_id, turn_id, cipher.encrypt(user_text.encode()),
+             conversation_id, turn_id, cipher.encrypt(assistant_text.encode())),
+        )
+        conn.commit()
+        return True
+    except Exception as exc:
+        if conn:
+            conn.rollback()
+        logger.warning("Could not save delegated conversation turn (%s)", type(exc).__name__)
+        return False
+    finally:
+        if conn:
+            conn.close()
+
+
 def chat(user_text: str, *, system_prompt: str, base_url: str, key: str, model: str,
          max_tokens: int, temperature: float, conversation_id: str = DEFAULT_CONVERSATION_ID,
-         spoken_cleaner=lambda value: value, request_timeout: int = 90) -> str | None:
+         spoken_cleaner=lambda value: value, request_timeout: int = 90,
+         user_content: Any | None = None) -> str | None:
     """Generate a reply with shared encrypted PG history. Returns None if PG is unavailable."""
     from uuid import uuid4
     try:
@@ -218,10 +318,12 @@ def chat(user_text: str, *, system_prompt: str, base_url: str, key: str, model: 
         return None
     try:
         _ensure_schema(conn)
-        conn.execute("INSERT INTO drisa_conversations(conversation_id) VALUES (%s) ON CONFLICT DO NOTHING", (conversation_id,))
         # Serialize both laptop and Android turns for this shared conversation.
         conn.execute("SET LOCAL lock_timeout = '45s'")
-        conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (conversation_id,))
+        # A session lock remains held across commits while network calls happen
+        # outside a transaction. Closing the connection always releases it.
+        conn.execute("SELECT pg_advisory_lock(hashtextextended(%s, 0))", (conversation_id,))
+        conn.execute("INSERT INTO drisa_conversations(conversation_id) VALUES (%s) ON CONFLICT DO NOTHING", (conversation_id,))
         row = conn.execute("SELECT summary_ciphertext, summarized_through FROM drisa_conversations WHERE conversation_id=%s", (conversation_id,)).fetchone()
         summarized_through = row[1] if row else 0
         summary = cipher.decrypt(bytes(row[0])).decode("utf-8") if row and row[0] else ""
@@ -230,7 +332,11 @@ def chat(user_text: str, *, system_prompt: str, base_url: str, key: str, model: 
         if summary:
             history.append({"role": "system", "name": "drisa_memory_summary", "content": summary})
         history.extend({"role": role, "content": cipher.decrypt(bytes(content)).decode("utf-8")} for _, role, content in rows)
-        messages = history + [{"role": "user", "content": user_text}]
+        user_message = {"role": "user", "content": user_content if user_content is not None else user_text}
+        messages = history + [user_message]
+        # Finish the read transaction before remote tokenization/summarization.
+        # The session advisory lock still serializes the shared conversation.
+        conn.commit()
         n_ctx = 4096
         try:
             tokens, n_ctx = _render_and_count(base_url, key, model, messages)
@@ -245,21 +351,25 @@ def chat(user_text: str, *, system_prompt: str, base_url: str, key: str, model: 
                     # Newer complete turns retained in the prompt must be loaded again
                     # on the next request instead of silently disappearing from context.
                     last_id = _summary_cursor(rows, summarized_count, summarized_through)
+                    conn.execute("SET LOCAL lock_timeout = '45s'")
                     conn.execute("UPDATE drisa_conversations SET summary_ciphertext=%s, summarized_through=%s, updated_at=now() WHERE conversation_id=%s", (cipher.encrypt(summary.encode()), last_id, conversation_id))
+                    # Keep a successful compaction even if answer generation later
+                    # times out; the encrypted message archive remains untouched.
+                    conn.commit()
         except requests.HTTPError as exc:
             status = exc.response.status_code if exc.response is not None else None
             if status not in (404, 405):
                 raise
             logger.warning("context measurement endpoint unavailable (HTTP %s); using saved summary only", status)
             summary_messages = [message for message in history[1:] if message.get("name") == "drisa_memory_summary"]
-            messages = [history[0], *summary_messages, {"role": "user", "content": user_text}]
+            messages = [history[0], *summary_messages, user_message]
         except requests.RequestException as exc:
             raise
         except Exception as exc:
             # Without a trustworthy token count, preserve only the bounded summary.
             logger.warning("context measurement/compaction failed (%s); using saved summary only", type(exc).__name__)
             summary_messages = [message for message in history[1:] if message.get("name") == "drisa_memory_summary"]
-            messages = [history[0], *summary_messages, {"role": "user", "content": user_text}]
+            messages = [history[0], *summary_messages, user_message]
         logger.info("context usage before generation: %s/%s tokens including %s completion reserve", tokens if 'tokens' in locals() else -1, n_ctx, max_tokens)
         response = requests.post(
             base_url + "/chat/completions",
@@ -271,6 +381,7 @@ def chat(user_text: str, *, system_prompt: str, base_url: str, key: str, model: 
         reply = spoken_cleaner(response.json()["choices"][0]["message"]["content"])
         if reply:
             turn_id = uuid4()
+            conn.execute("SET LOCAL lock_timeout = '45s'")
             conn.execute("INSERT INTO drisa_messages(conversation_id,turn_id,role,content_ciphertext,token_count) VALUES (%s,%s,'user',%s,%s),(%s,%s,'assistant',%s,%s)", (
                 conversation_id, turn_id, cipher.encrypt(user_text.encode()), 0,
                 conversation_id, turn_id, cipher.encrypt(reply.encode()), 0,

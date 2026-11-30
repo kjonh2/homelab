@@ -15,10 +15,80 @@ os.environ["DRISA_VAULT_PATH"] = str(Path(_TEST_ROOT.name) / "vault")
 
 import drisa_voice_gateway as gateway
 import drisa_model_loader as model_loader
-from drisa_voice_gateway import MAX_AUDIO_BYTES, decode_audio_payload
+from drisa_voice_gateway import MAX_AUDIO_BYTES, decode_audio_payload, decode_image_payload
+
+
+class Lfm3OmniTests(unittest.TestCase):
+    def test_image_decoder_accepts_small_jpeg_and_rejects_mime_mismatch(self):
+        encoded = base64.b64encode(b"\xff\xd8\xffjpeg-data").decode("ascii")
+        self.assertEqual(decode_image_payload(encoded, "image/jpeg"), (b"\xff\xd8\xffjpeg-data", "image/jpeg"))
+        with self.assertRaises(ValueError):
+            decode_image_payload(encoded, "image/png")
+
+    def test_omni_transcription_posts_typed_audio_to_selected_vps_model(self):
+        import requests
+
+        class FakeResponse:
+            content = b""
+
+            @staticmethod
+            def raise_for_status():
+                return None
+
+            @staticmethod
+            def json():
+                return {"choices": [{"message": {"content": "Abre a porta, por favor."}}]}
+
+        config = {"llm_host": "vps", "llm_model": "lfm3-omni", "llm_key": "test-key", "llm_url": "https://vps.test/v1"}
+        with tempfile.TemporaryDirectory() as directory:
+            wav = Path(directory) / "speech.wav"
+            wav.write_bytes(b"RIFF-test")
+            with (
+                patch.object(gateway, "_unsloth_cfg", return_value=config),
+                patch.object(gateway, "ensure_vps_llm_model_loaded") as ensure,
+                patch.object(requests, "post", return_value=FakeResponse()) as post,
+            ):
+                result = gateway.transcribe_lfm3_omni(wav)
+
+        self.assertEqual(result, "Abre a porta, por favor.")
+        ensure.assert_called_once_with("lfm3-omni", "test-key", models_url=gateway._VPS_MODELS_URL)
+        self.assertEqual(post.call_args.args[0], "https://vps.test/v1/chat/completions")
+        user_content = post.call_args.kwargs["json"]["messages"][1]["content"]
+        self.assertEqual(user_content[0]["type"], "input_audio")
+        self.assertEqual(base64.b64decode(user_content[0]["input_audio"]["data"]), b"RIFF-test")
+
+    def test_omni_tts_accepts_wav_and_uses_female_voice(self):
+        import requests
+
+        class FakeResponse:
+            content = b"RIFF" + b"\x00" * 12
+
+            @staticmethod
+            def raise_for_status():
+                return None
+
+        config = {"llm_host": "vps", "llm_model": "lfm3-omni", "llm_key": "test-key", "llm_url": "https://vps.test/v1"}
+        with (
+            patch.object(gateway, "_unsloth_cfg", return_value=config),
+            patch.object(gateway, "ensure_vps_llm_model_loaded") as ensure,
+            patch.object(requests, "post", return_value=FakeResponse()) as post,
+        ):
+            result = gateway.tts_lfm3_omni("Olá, sou a Drisa.")
+
+        self.assertTrue(result.startswith(b"RIFF"))
+        ensure.assert_called_once_with("lfm3-omni", "test-key", models_url=gateway._VPS_MODELS_URL)
+        self.assertEqual(post.call_args.args[0], "https://vps.test/v1/audio/speech")
+        self.assertEqual(post.call_args.kwargs["json"]["voice"], "female")
+        self.assertEqual(post.call_args.kwargs["json"]["input"], "Olá, sou a Drisa.")
 
 
 class ModelCatalogTests(unittest.TestCase):
+    def test_default_stt_order_is_vps_parakeet_then_vps_moss(self):
+        self.assertEqual(gateway.DEFAULT_CONFIG["stt_model"], "parakeet")
+        self.assertEqual(gateway.DEFAULT_CONFIG["fallback_stt_model"], "moss")
+        self.assertEqual(gateway.DEFAULT_CONFIG["stt_host"], "vps")
+        self.assertEqual(gateway.DEFAULT_CONFIG["fallback_stt_host"], "vps")
+
     def test_pc_catalog_filters_image_models_and_reports_loaded_state(self):
         import requests
 
@@ -484,6 +554,21 @@ class AudioPayloadTests(unittest.TestCase):
         self.assertEqual(kwargs["json"]["model"], "lfm3-uncensored")
         self.assertEqual(kwargs["json"]["messages"][-1], {"role": "user", "content": transcript})
 
+    def test_explicit_codex_reply_is_persisted_without_loading_llm_configuration(self):
+        transcript = "Codex, lê o estado do repositório."
+        answer = "O repositório contém o módulo da gateway."
+        with (
+            patch.object(gateway, "codex_request", return_value=answer) as delegate,
+            patch.object(gateway, "_unsloth_cfg") as llm_config,
+            patch.object(gateway, "store_memory_turn") as store_turn,
+        ):
+            reply = gateway.llm_reply(transcript)
+
+        self.assertEqual(reply, answer)
+        delegate.assert_called_once_with(transcript)
+        llm_config.assert_not_called()
+        store_turn.assert_called_once_with(transcript, answer)
+
     def test_homelab_catalog_reports_audio_models_and_active_model(self):
         import requests
 
@@ -588,6 +673,49 @@ class AudioPayloadTests(unittest.TestCase):
         self.assertEqual(post.call_args_list[1].args[0], "http://127.0.0.1:8766/v1/audio/speech")
         self.assertEqual(post.call_args_list[1].kwargs["json"]["model"], "kokoro")
 
+    def test_vps_tts_failure_uses_configured_homelab_fallback(self):
+        import requests
+
+        class ModelsResponse:
+            @staticmethod
+            def raise_for_status():
+                return None
+
+            @staticmethod
+            def json():
+                return {"data": [{"id": "kokoro", "loaded": True}]}
+
+        class SpeechResponse:
+            content = b"RIFF-homelab"
+
+            @staticmethod
+            def raise_for_status():
+                return None
+
+        class FailedSpeechResponse:
+            @staticmethod
+            def raise_for_status():
+                raise requests.HTTPError("VPS unavailable")
+
+        cfg = {
+            "base_url": "http://127.0.0.1:8888/v1", "key": "",
+            "audio_url": "https://vps.example/v1", "audio_key": "",
+            "tts_url": "https://vps.example/v1", "tts_key": "", "tts_host": "vps",
+            "tts_model": "kokoro", "tts_voice": "pf_dora",
+            "tts_fallback_url": "http://homelab:8766/v1", "tts_fallback_host": "homelab",
+            "tts_fallback_model": "audio-cpp/audio.cpp-gguf/Kokoro-82M-GGUF",
+        }
+        with (
+            patch.object(gateway, "_unsloth_cfg", return_value=cfg),
+            patch.object(requests, "get", return_value=ModelsResponse()),
+            patch.object(requests, "post", side_effect=[FailedSpeechResponse(), SpeechResponse()]) as post,
+        ):
+            self.assertEqual(gateway.tts_kokoro("Olá."), b"RIFF-homelab")
+
+        self.assertEqual(post.call_args_list[0].args[0], "https://vps.example/v1/audio/speech")
+        self.assertEqual(post.call_args_list[1].args[0], "http://homelab:8766/v1/audio/speech")
+        self.assertEqual(post.call_args_list[1].kwargs["json"]["model"], "kokoro")
+
     def test_homelab_stt_loads_model_before_transcription(self):
         import requests
 
@@ -646,18 +774,58 @@ class AudioPayloadTests(unittest.TestCase):
             self.assertEqual(gateway.transcribe(Path("unused.wav")), "Texto reconhecido.")
         self.assertEqual([call.args[1] for call in transcribe.call_args_list], ["moss", "parakeet"])
 
-    def test_stt_does_not_fallback_when_homelab_inference_may_still_run(self):
+    def test_stt_uses_configured_fallback_host_and_url(self):
+        cfg = {
+            "stt_model": "moss", "stt_host": "pc", "stt_url": "http://pc/v1",
+            "fallback_stt_model": "parakeet", "fallback_stt_host": "homelab",
+            "fallback_stt_url": "http://homelab/v1",
+        }
+        with (
+            patch.object(gateway, "load_config", return_value={"stt_engine": "api", "fallback_local_stt": False}),
+            patch.object(gateway, "_unsloth_cfg", return_value=cfg),
+            patch.object(gateway, "unsloth_transcribe", side_effect=["", "Texto do homelab."]) as transcribe,
+        ):
+            self.assertEqual(gateway.transcribe(Path("unused.wav")), "Texto do homelab.")
+        self.assertEqual(transcribe.call_args_list[1].args[1], "parakeet")
+        self.assertEqual(transcribe.call_args_list[1].kwargs,
+                         {"host": "homelab", "base_url": "http://homelab/v1"})
+
+    def test_stt_routes_vps_homelab_then_laptop(self):
+        cfg = {
+            "stt_model": "moss", "stt_host": "vps", "stt_url": "http://vps/v1",
+            "fallback_stt_model": "parakeet", "fallback_stt_host": "homelab",
+            "fallback_stt_url": "http://homelab/v1", "laptop_stt_fallback": True,
+            "laptop_stt_fallback_model": "parakeet", "laptop_stt_fallback_url": "http://pc/v1",
+        }
+        with (
+            patch.object(gateway, "load_config", return_value={"stt_engine": "api", "fallback_local_stt": False}),
+            patch.object(gateway, "_unsloth_cfg", return_value=cfg),
+            patch.object(gateway, "unsloth_transcribe", side_effect=["", "", "Texto do portátil."]) as transcribe,
+        ):
+            self.assertEqual(gateway.transcribe(Path("unused.wav")), "Texto do portátil.")
+        self.assertEqual([(call.kwargs["host"], call.kwargs["base_url"]) for call in transcribe.call_args_list], [
+            ("vps", "http://vps/v1"), ("homelab", "http://homelab/v1"), ("pc", "http://pc/v1"),
+        ])
+
+    def test_stt_falls_back_to_laptop_when_homelab_is_busy(self):
         with (
             patch.object(gateway, "load_config", return_value={"stt_engine": "api", "fallback_local_stt": False}),
             patch.object(gateway, "_unsloth_cfg", return_value={
                 "stt_model": "moss", "stt_host": "homelab", "stt_url": "http://homelab/v1",
-                "fallback_stt_model": "parakeet",
+                "fallback_stt_model": "moss", "fallback_stt_host": "homelab",
+                "fallback_stt_url": "http://homelab/v1", "laptop_stt_fallback": True,
+                "laptop_stt_fallback_model": "parakeet", "laptop_stt_fallback_url": "http://pc/v1",
             }),
-            patch.object(gateway, "unsloth_transcribe", side_effect=gateway.AudioBackendBusyError("busy")) as transcribe,
+            patch.object(gateway, "unsloth_transcribe", side_effect=[
+                gateway.AudioBackendBusyError("busy"), "Texto do portátil.",
+            ]) as transcribe,
         ):
-            with self.assertRaises(gateway.AudioBackendBusyError):
-                gateway.transcribe(Path("unused.wav"))
-        transcribe.assert_called_once_with(Path("unused.wav"), "moss", host="homelab", base_url="http://homelab/v1")
+            self.assertEqual(gateway.transcribe(Path("unused.wav")), "Texto do portátil.")
+        self.assertEqual(transcribe.call_args_list[0].kwargs,
+                         {"host": "homelab", "base_url": "http://homelab/v1"})
+        self.assertEqual(transcribe.call_args_list[1].args[1], "parakeet")
+        self.assertEqual(transcribe.call_args_list[1].kwargs,
+                         {"host": "pc", "base_url": "http://pc/v1"})
 
     def test_stt_falls_back_to_pc_when_vps_is_busy(self):
         cfg = {
@@ -745,6 +913,7 @@ class AudioPayloadTests(unittest.TestCase):
             "stt_url": audio_url, "stt_host": "homelab",
             "stt_model": "audio-cpp/audio.cpp-gguf/MOSS-Transcribe-Diarize-GGUF",
             "fallback_stt_model": "audio-cpp/audio.cpp-gguf/Parakeet-TDT-0.6B-v3-GGUF",
+            "fallback_stt_host": "homelab", "fallback_stt_url": audio_url,
             "tts_url": audio_url, "tts_host": "homelab", "tts_model": "kokoro",
         }
         with (
@@ -788,6 +957,101 @@ class AudioPayloadTests(unittest.TestCase):
         self.assertEqual(resolved["tts_url"], local_url)
         self.assertEqual(resolved["stt_model"], config["stt_model"])
         self.assertEqual(resolved["fallback_stt_model"], config["fallback_stt_model"])
+
+    def test_default_stt_route_keeps_both_models_on_vps_before_laptop_fallback(self):
+        config = dict(gateway.DEFAULT_CONFIG)
+        config.pop("fallback_stt_url", None)
+        with (
+            patch.object(gateway, "load_config", return_value=config),
+            patch.dict(os.environ, {
+                "DRISA_AUDIO_URL": "https://vps.example/v1",
+                "DRISA_HOMELAB_AUDIO_URL": "https://homelab.example/v1",
+                "DRISA_STT_URL": "", "DRISA_STT_FALLBACK_URL": "",
+                "DRISA_STT_HOST": "vps", "DRISA_STT_FALLBACK_HOST": "vps",
+                "DRISA_STT_MODEL": "audio-cpp/audio.cpp-gguf/Parakeet-TDT-0.6B-v3-GGUF",
+                "DRISA_STT_FALLBACK_MODEL": "audio-cpp/audio.cpp-gguf/MOSS-Transcribe-Diarize-GGUF",
+            }),
+        ):
+            resolved = gateway._unsloth_cfg()
+
+        self.assertEqual((resolved["stt_host"], resolved["stt_url"], resolved["stt_model"]),
+                         ("vps", "https://vps.example/v1", "parakeet"))
+        self.assertEqual((resolved["fallback_stt_host"], resolved["fallback_stt_url"], resolved["fallback_stt_model"]),
+                         ("vps", "https://vps.example/v1", "moss"))
+
+    def test_gaming_local_fallback_model_is_configurable_without_changing_vps_route(self):
+        config = dict(gateway.DEFAULT_CONFIG)
+        with (
+            patch.object(gateway, "load_config", return_value=config),
+            patch.dict(os.environ, {
+                "DRISA_AUDIO_URL": "https://vps.example/v1",
+                "DRISA_HOMELAB_AUDIO_URL": "https://homelab.example/v1",
+                "DRISA_STT_URL": "https://vps.example/v1",
+                "DRISA_STT_FALLBACK_URL": "https://vps.example/v1",
+                "DRISA_STT_HOST": "vps", "DRISA_STT_FALLBACK_HOST": "vps",
+                "DRISA_STT_MODEL": "parakeet", "DRISA_STT_FALLBACK_MODEL": "moss",
+                "DRISA_STT_LOCAL_FALLBACK_MODEL": "local-parakeet",
+            }),
+        ):
+            resolved = gateway._unsloth_cfg()
+        self.assertEqual((resolved["stt_host"], resolved["stt_model"]), ("vps", "parakeet"))
+        self.assertEqual((resolved["fallback_stt_host"], resolved["fallback_stt_model"]), ("vps", "moss"))
+        self.assertEqual(resolved["laptop_stt_fallback_model"], "local-parakeet")
+
+    def test_stt_tries_vps_models_then_homelab_models_before_laptop(self):
+        config = dict(gateway.DEFAULT_CONFIG)
+        config.update({
+            "audio_url": "https://vps.example/v1",
+            "homelab_audio_url": "https://homelab.example/v1",
+            "stt_url": "https://vps.example/v1",
+            "fallback_stt_url": "https://vps.example/v1",
+            "stt_host": "vps", "stt_model": "parakeet",
+            "fallback_stt_host": "vps", "fallback_stt_model": "moss",
+            "laptop_stt_fallback": True,
+        })
+        with (
+            patch.object(gateway, "load_config", return_value=config),
+            patch.object(gateway, "unsloth_transcribe", side_effect=["", "", "", "", "laptop result"]) as transcribe,
+            patch.dict(os.environ, {
+                "DRISA_STT_ENGINE": "api", "DRISA_STT_HOST": "vps",
+                "DRISA_STT_FALLBACK_HOST": "vps", "DRISA_STT_URL": "https://vps.example/v1",
+                "DRISA_STT_FALLBACK_URL": "https://vps.example/v1",
+                "DRISA_STT_MODEL": "parakeet", "DRISA_STT_FALLBACK_MODEL": "moss",
+                "DRISA_AUDIO_URL": "https://vps.example/v1",
+                "DRISA_HOMELAB_AUDIO_URL": "https://homelab.example/v1",
+                "DRISA_STT_LAPTOP_FALLBACK": "true",
+            }),
+        ):
+            result = gateway.transcribe(Path("unused.wav"))
+        self.assertEqual(result, "laptop result")
+        self.assertEqual(
+            [(call.kwargs["host"], call.args[1]) for call in transcribe.call_args_list],
+            [("vps", "parakeet"), ("vps", "moss"), ("homelab", "parakeet"), ("homelab", "moss"), ("pc", "audio-cpp/audio.cpp-gguf/Parakeet-TDT-0.6B-v3-GGUF")],
+        )
+
+    def test_gaming_route_never_uses_laptop_stt_when_local_fallback_is_disabled(self):
+        config = dict(gateway.DEFAULT_CONFIG)
+        config.update({
+            "audio_url": "https://vps.example/v1", "homelab_audio_url": "https://homelab.example/v1",
+            "stt_url": "https://vps.example/v1", "fallback_stt_url": "https://vps.example/v1",
+            "stt_host": "vps", "stt_model": "parakeet", "fallback_stt_host": "vps",
+            "fallback_stt_model": "moss", "laptop_stt_fallback": False,
+        })
+        with (
+            patch.object(gateway, "load_config", return_value=config),
+            patch.object(gateway, "unsloth_transcribe", return_value="") as transcribe,
+            patch.dict(os.environ, {
+                "DRISA_STT_ENGINE": "api", "DRISA_STT_HOST": "vps", "DRISA_STT_FALLBACK_HOST": "vps",
+                "DRISA_STT_URL": "https://vps.example/v1", "DRISA_STT_FALLBACK_URL": "https://vps.example/v1",
+                "DRISA_STT_MODEL": "parakeet", "DRISA_STT_FALLBACK_MODEL": "moss",
+                "DRISA_AUDIO_URL": "https://vps.example/v1", "DRISA_HOMELAB_AUDIO_URL": "https://homelab.example/v1",
+                "DRISA_STT_LAPTOP_FALLBACK": "false",
+            }),
+        ):
+            result = gateway.transcribe(Path("unused.wav"))
+        self.assertEqual(result, "")
+        self.assertEqual(transcribe.call_count, 4)
+        self.assertTrue(all(call.kwargs["host"] != "pc" for call in transcribe.call_args_list))
 
 
 class GatewayAsyncAudioTests(unittest.IsolatedAsyncioTestCase):
@@ -884,6 +1148,57 @@ class GatewayAsyncAudioTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([m["type"] for m in android.sent], ["transcript", "reply", "processing", "tts"])
         self.assertEqual(android.sent[0]["text"], "Qual é o estado da VPS?")
         self.assertEqual(android.sent[1]["text"], "A VPS está operacional.")
+
+    async def test_android_codex_turn_reaches_desktop_and_kokoro_after_memory_persist(self):
+        transcript = "Codex, lê o estado do repositório."
+        reply = "O repositório contém o módulo da gateway."
+
+        class FakeWebSocket:
+            remote_address = "test"
+
+            def __init__(self):
+                self.sent = []
+
+            async def send(self, message):
+                self.sent.append(json.loads(message))
+
+        phone = FakeWebSocket()
+        desktop = FakeWebSocket()
+        original_clients = set(gateway.ACTIVE_CLIENTS)
+        original_policies = dict(gateway.ACTIVE_CLIENT_POLICIES)
+        gateway.ACTIVE_CLIENTS.update((phone, desktop))
+        gateway.ACTIVE_CLIENT_POLICIES[phone] = {"transcribe": True, "reply": True}
+        gateway.ACTIVE_CLIENT_POLICIES[desktop] = {"transcribe": True, "reply": True}
+        try:
+            with (
+                patch.object(gateway, "codex_request", return_value=reply) as delegate,
+                patch.object(gateway, "_unsloth_cfg") as llm_config,
+                patch.object(gateway, "store_memory_turn") as store_turn,
+                patch.object(gateway, "log_to_obsidian"),
+                patch.object(gateway, "send_to_drisa"),
+                patch.object(gateway, "send_reply_to_world"),
+                patch.object(gateway, "tts_for_selected_model", return_value=b"RIFF-kokoro"),
+            ):
+                await gateway.process_text_turn(
+                    phone, "redmi-note-11", "Kiko", transcript,
+                    {"transcribe": True, "reply": True},
+                )
+        finally:
+            gateway.ACTIVE_CLIENTS.clear()
+            gateway.ACTIVE_CLIENTS.update(original_clients)
+            gateway.ACTIVE_CLIENT_POLICIES.clear()
+            gateway.ACTIVE_CLIENT_POLICIES.update(original_policies)
+
+        delegate.assert_called_once_with(transcript)
+        llm_config.assert_not_called()
+        store_turn.assert_called_once_with(transcript, reply)
+        for client in (phone, desktop):
+            self.assertEqual([message["type"] for message in client.sent], [
+                "transcript", "processing", "reply", "processing", "tts",
+            ])
+            self.assertEqual(client.sent[0]["text"], transcript)
+            self.assertEqual(client.sent[2]["text"], reply)
+            self.assertEqual(client.sent[4]["audio_b64"], base64.b64encode(b"RIFF-kokoro").decode())
 
     async def test_text_turn_uses_shared_pipeline_and_broadcasts_to_android_clients(self):
         config = {
@@ -1064,6 +1379,58 @@ class GatewayAsyncAudioTests(unittest.IsolatedAsyncioTestCase):
         )
         llm.assert_called_once_with("hello")
         tts.assert_called_once_with("reply")
+
+    async def test_definitive_omni_transcription_error_falls_back_to_configured_stt(self):
+        import requests
+
+        wav = b"RIFF" + struct.pack("<I", 4) + b"WAVE"
+        config = {
+            "allowlist": ["test-device"],
+            "policies": {"test-device": {"transcribe": True, "reply": True}},
+            "unknown": {"transcribe": False, "reply": False},
+        }
+
+        class FakeWebSocket:
+            remote_address = "test"
+
+            def __init__(self):
+                self.messages = iter([
+                    json.dumps({"type": "hello", "device_id": "test-device", "token": "test-token"}),
+                    json.dumps({"type": "audio", "audio_b64": base64.b64encode(wav).decode("ascii")}),
+                ])
+                self.sent = []
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                try:
+                    return next(self.messages)
+                except StopIteration:
+                    raise StopAsyncIteration
+
+            async def send(self, message):
+                self.sent.append(json.loads(message))
+
+        socket = FakeWebSocket()
+        with (
+            patch.object(gateway, "load_config", return_value=config),
+            patch.object(gateway, "load_token", return_value="test-token"),
+            patch.object(gateway, "_omni_selected", return_value=True),
+            patch.object(gateway, "transcribe_lfm3_omni", side_effect=requests.HTTPError("Omni unavailable")),
+            patch.object(gateway, "transcribe", return_value="Qual é o estado da VPS?") as fallback,
+            patch.object(gateway, "llm_reply", return_value="A VPS está operacional."),
+            patch.object(gateway, "tts_kokoro", return_value=b"RIFF-audio"),
+            patch.object(gateway, "log_to_obsidian"),
+            patch.object(gateway, "send_to_drisa"),
+            patch.object(gateway, "send_reply_to_world"),
+        ):
+            await asyncio.wait_for(gateway.handle_client(socket), timeout=2)
+
+        fallback.assert_called_once()
+        self.assertEqual(fallback.call_args.args[0].read_bytes(), wav)
+        self.assertTrue(any("a tentar Parakeet e MOSS" in item.get("message", "") for item in socket.sent))
+        self.assertEqual(socket.sent[-1]["type"], "tts")
 
     async def test_empty_transcript_returns_terminal_audio_error(self):
         wav = b"RIFF" + struct.pack("<I", 4) + b"WAVE"

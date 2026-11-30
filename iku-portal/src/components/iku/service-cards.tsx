@@ -3,13 +3,13 @@ import type { getServiceStatus } from "@/lib/services";
 
 type Services = Awaited<ReturnType<typeof getServiceStatus>>;
 
-const icons = { nextcloud: Cloud, n8n: Boxes, lfm3: Cpu } as const;
+const icons = { cloud: Cloud, boxes: Boxes, cpu: Cpu } as const;
 
 export function ServiceCards({ services }: { services: Services }) {
   return (
     <div className="service-grid">
       {services.map((service) => {
-        const Icon = icons[service.id];
+        const Icon = icons[service.icon];
         const online = service.state === "online";
         return (
           <article className="service-card" key={service.id}>

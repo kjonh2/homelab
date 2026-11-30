@@ -1,0 +1,29 @@
+:root {
+  --bg: #0b0b11;
+  --panel: #12121b;
+  --panel-2: #171722;
+  --line: #242432;
+  --text: #f4f2fa;
+  --muted: #9291a4;
+  --purple: #9c7bff;
+  --purple-2: #7654e8;
+  --mint: #8ce3cb;
+  --amber: #e8be73;
+  --font-body: 'DM Sans',ui-sans-serif,system-ui,sans-serif;
+  --font-display: 'Space Grotesk',ui-sans-serif,system-ui,sans-serif;
+  --text-caption: 12px;
+  --text-body: 14px;
+  --text-body-large: 16px;
+  --text-title: 20px;
+  --text-display: 24px;
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+  --space-2xl: 32px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+}

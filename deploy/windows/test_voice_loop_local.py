@@ -15,6 +15,15 @@ import requests
 
 
 class VoiceLoopTests(unittest.TestCase):
+    def test_homelab_fallback_uses_short_audio_model_ids(self):
+        self.assertEqual(
+            voice._model_for_endpoint(
+                "audio-cpp/audio.cpp-gguf/Parakeet-TDT-0.6B-v3-GGUF",
+                "parakeet", voice.HOMELAB_AUDIO_URL,
+            ),
+            "parakeet",
+        )
+
     def test_desktop_turn_uses_authenticated_shared_gateway_and_plays_returned_audio(self):
         played_bytes = []
         with (
@@ -26,20 +35,28 @@ class VoiceLoopTests(unittest.TestCase):
         self.assertEqual(played_bytes, [b"RIFF-audio"])
         self.assertFalse(Path(play.call_args.args[0]).exists())
 
-    def test_gaming_stt_uses_vps_first_then_homelab_parakeet_on_failure(self):
+    def test_gaming_stt_tries_both_vps_models_then_both_homelab_models(self):
         old = (voice.STT_URL, voice.STT_MODEL, voice.STT_FALLBACK_URL, voice.STT_FALLBACK_MODEL)
         voice.STT_URL = "http://127.0.0.1:8767/v1"
-        voice.STT_MODEL = "moss"
-        voice.STT_FALLBACK_URL = "http://127.0.0.1:8766/v1"
-        voice.STT_FALLBACK_MODEL = "parakeet"
+        voice.STT_MODEL = "parakeet"
+        voice.STT_FALLBACK_URL = "http://127.0.0.1:8767/v1"
+        voice.STT_FALLBACK_MODEL = "moss"
         try:
-            with patch.object(voice, "stt_unsloth", side_effect=[requests.ConnectionError("VPS offline"), ("Fallback OK.", 3.0)]) as stt:
+            with patch.object(voice, "stt_unsloth", side_effect=[
+                requests.ConnectionError("VPS offline"),
+                requests.ConnectionError("VPS busy"),
+                ("Fallback OK.", 3.0),
+            ]) as stt:
                 transcript, elapsed = voice.transcribe_with_fallback("input.wav")
             self.assertEqual(transcript, "Fallback OK.")
             self.assertEqual(elapsed, 3.0)
-            self.assertEqual(stt.call_args_list[0].args, ("input.wav",))
-            self.assertEqual(stt.call_args_list[1].args, ("input.wav", "parakeet"))
-            self.assertEqual(stt.call_args_list[1].kwargs["api_url"], "http://127.0.0.1:8766/v1")
+            self.assertEqual([c.args[1:] for c in stt.call_args_list], [
+                ("parakeet",), ("moss",), ("parakeet",),
+            ])
+            self.assertEqual([c.kwargs["api_url"] for c in stt.call_args_list], [
+                "http://127.0.0.1:8767/v1", "http://127.0.0.1:8767/v1",
+                "http://127.0.0.1:8766/v1",
+            ])
         finally:
             voice.STT_URL, voice.STT_MODEL, voice.STT_FALLBACK_URL, voice.STT_FALLBACK_MODEL = old
 

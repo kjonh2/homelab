@@ -2,7 +2,7 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#12101B"
+    android:background="@color/iku_background"
     android:fillViewport="true">
 
     <LinearLayout
@@ -26,7 +26,7 @@
                 android:layout_height="88dp"
                 android:background="@android:color/transparent"
                 android:gravity="center"
-                android:textColor="#E0D7FF"
+                android:textColor="@color/iku_primary"
                 android:textSize="32sp"
                 android:textStyle="bold"
                 tools:text="IK"
@@ -47,7 +47,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:textColor="#A797D9"
-                android:textSize="14sp" />
+                android:textSize="@dimen/iku_text_body" />
         </LinearLayout>
 
         <TextView
@@ -57,7 +57,7 @@
             android:layout_marginBottom="8dp"
             android:text="Sessão Iku ainda não ligada"
             android:textColor="#A797D9"
-            android:textSize="14sp" />
+            android:textSize="@dimen/iku_text_body" />
 
         <Button
             android:id="@+id/btnIkuConnect"
@@ -86,7 +86,7 @@
             android:layout_marginBottom="8dp"
             android:text="Notificações do Homelab"
             android:textColor="#B79CFF"
-            android:textSize="16sp"
+            android:textSize="@dimen/iku_text_body_large"
             android:textStyle="bold" />
 
         <TextView

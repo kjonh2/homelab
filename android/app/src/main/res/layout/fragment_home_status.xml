@@ -2,22 +2,22 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#1A1A2E"
+    android:background="@color/iku_background"
     android:fillViewport="true">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:padding="@dimen/iku_space_lg">
 
         <TextView
             android:id="@+id/homeStatusTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Estado do Iku"
-            android:textColor="#C4B5FD"
-            android:textSize="20sp"
+            android:textColor="@color/iku_primary"
+            android:textSize="@dimen/iku_text_title"
             android:textStyle="bold" />
 
         <TextView
@@ -26,23 +26,23 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:text="A carregar…"
-            android:textColor="#9C9CC0"
-            android:textSize="12sp" />
+            android:textColor="@color/iku_muted"
+            android:textSize="@dimen/iku_text_caption" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="@dimen/iku_space_lg"
             android:background="@drawable/home_status_card_bg"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:padding="@dimen/iku_space_lg">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Serviços da VPS"
-                android:textColor="#C4B5FD"
-                android:textSize="14sp"
+                android:textColor="@color/iku_primary"
+                android:textSize="@dimen/iku_text_body"
                 android:textStyle="bold" />
 
             <TextView
@@ -51,36 +51,36 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:text="—"
-                android:textColor="#FFFFFF"
-                android:textSize="24sp"
+                android:textColor="@color/iku_text"
+                android:textSize="@dimen/iku_text_display"
                 android:textStyle="bold" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Estado consultado com a tua sessão Iku"
-                android:textColor="#9C9CC0"
-                android:textSize="11sp" />
+                android:textColor="@color/iku_muted"
+                android:textSize="@dimen/iku_text_caption" />
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/homeStatusServices"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:layout_marginBottom="8dp"
+            android:layout_marginTop="@dimen/iku_space_md"
+            android:layout_marginBottom="@dimen/iku_space_sm"
             android:background="@drawable/home_status_card_bg"
             android:orientation="vertical"
-            android:padding="12dp" />
+            android:padding="@dimen/iku_space_md" />
 
         <TextView
             android:id="@+id/homeStatusError"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:layout_marginBottom="16dp"
+            android:layout_marginTop="@dimen/iku_space_xs"
+            android:layout_marginBottom="@dimen/iku_space_lg"
             android:text=""
             android:textColor="#F87171"
-            android:textSize="12sp" />
+            android:textSize="@dimen/iku_text_caption" />
     </LinearLayout>
 </ScrollView>

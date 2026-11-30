@@ -18,6 +18,7 @@ import numpy as np
 import sounddevice as sd
 import requests
 from drisa_speech_text import prepare_spoken_text
+from drisa_prompt import system_prompt as build_system_prompt
 from drisa_log_rotation import append_rotating_text
 try:
     import webrtcvad
@@ -34,7 +35,7 @@ BASE_URL = os.environ.get("DRISA_UNSLOTH_URL", "http://localhost:8888/v1").rstri
 AUDIO_URL = os.environ.get("DRISA_AUDIO_URL", "http://127.0.0.1:8767/v1").rstrip("/")
 HOMELAB_AUDIO_URL = os.environ.get("DRISA_HOMELAB_AUDIO_URL", "http://127.0.0.1:8766/v1").rstrip("/")
 STT_URL = os.environ.get("DRISA_STT_URL", AUDIO_URL).rstrip("/")
-STT_FALLBACK_URL = os.environ.get("DRISA_STT_FALLBACK_URL", HOMELAB_AUDIO_URL).rstrip("/")
+STT_FALLBACK_URL = os.environ.get("DRISA_STT_FALLBACK_URL", AUDIO_URL).rstrip("/")
 TTS_URL = os.environ.get("DRISA_TTS_URL", AUDIO_URL).rstrip("/")
 TTS_FALLBACK_URL = os.environ.get("DRISA_TTS_FALLBACK_URL", HOMELAB_AUDIO_URL).rstrip("/")
 AUDIO_KEY = os.environ.get("DRISA_AUDIO_KEY", "").strip()
@@ -60,7 +61,8 @@ def _normalize_audio_model(value, default):
 
 def _model_for_endpoint(value, default, endpoint):
     selected = str(value or default).strip()
-    return _normalize_audio_model(selected, default) if endpoint.rstrip("/") == AUDIO_URL else selected
+    remote_audio_urls = {AUDIO_URL.rstrip("/"), HOMELAB_AUDIO_URL.rstrip("/")}
+    return _normalize_audio_model(selected, default) if endpoint.rstrip("/") in remote_audio_urls else selected
 _remote_llm_url = os.environ.get("DRISA_LLM_URL", "").strip()
 LLM_URL = (_remote_llm_url or BASE_URL).rstrip("/")
 LLM_KEY = os.environ.get("DRISA_LLM_KEY", "").strip()
@@ -122,8 +124,8 @@ def audio_autosave_tick(chunk_bytes, force=False):
         except OSError: pass
 
 LLM_MODEL = os.environ.get("DRISA_LLM_MODEL", "AtomicChat/LFM3-1.7B-Uncensored-GGUF")
-STT_MODEL = _model_for_endpoint(os.environ.get("DRISA_STT_MODEL"), "audio-cpp/audio.cpp-gguf/MOSS-Transcribe-Diarize-GGUF", STT_URL)
-STT_FALLBACK_MODEL = _model_for_endpoint(os.environ.get("DRISA_STT_FALLBACK_MODEL"), "audio-cpp/audio.cpp-gguf/Parakeet-TDT-0.6B-v3-GGUF", STT_URL)
+STT_MODEL = _model_for_endpoint(os.environ.get("DRISA_STT_MODEL"), "audio-cpp/audio.cpp-gguf/Parakeet-TDT-0.6B-v3-GGUF", STT_URL)
+STT_FALLBACK_MODEL = _model_for_endpoint(os.environ.get("DRISA_STT_FALLBACK_MODEL"), "audio-cpp/audio.cpp-gguf/MOSS-Transcribe-Diarize-GGUF", STT_FALLBACK_URL)
 TTS_MODEL = _model_for_endpoint(os.environ.get("DRISA_TTS_MODEL"), "kokoro", TTS_URL)
 TTS_VOICE = os.environ.get("DRISA_TTS_VOICE", "pf_dora")
 WHISPER = r"C:\Whisper.Cpp\whisper-cli.exe"
@@ -135,9 +137,7 @@ FRAME = SAMPLE_RATE * FRAME_MS // 1000
 MAX_SILENCE_FRAMES = 60          # 1.8s
 MIN_SPEECH_SAMPLES = 12000       # ~750ms
 
-SYSTEM = ("Tu és a Drisa, assistente de voz PT-PT do Kiko. Dá apenas a resposta final, "
-          "curta, natural e pronta para ser dita em voz alta pelo Kokoro. Não mostres raciocínio, "
-          "análise, passos internos, etiquetas ou markdown. Se não souberes, dizes.")
+SYSTEM = build_system_prompt(os.environ.get("DRISA_OWNER_NAME", "Kiko"))
 
 LOG = os.path.expanduser(r"~\drisa_local.log")
 def log(msg):
@@ -148,7 +148,7 @@ STATE = {"local": {"ativo": False, "vad": 0, "fala": False, "ultimo_stt": "", "u
 if os.environ.get("DRISA_STT_ENGINE", "api").strip().lower() in ("local", "whisper", "whisper.cpp"):
     STATE["local"]["stt_engine"] = "Whisper.cpp"
 else:
-    STATE["local"]["stt_engine"] = "MOSS + Parakeet"
+    STATE["local"]["stt_engine"] = "Parakeet + MOSS"
 _lock = threading.Lock()
 _audio_request_lock = threading.RLock()
 
@@ -206,22 +206,29 @@ def stt_unsloth(wav_path, model=None, api_url=None):
     return txt, time.time()-t0
 
 def transcribe_with_fallback(wav_path):
-    try:
-        text, elapsed = stt_unsloth(wav_path)
-    except Exception as exc:
-        log(f"STT VPS falhou ({type(exc).__name__}); a tentar o fallback do homelab")
-        text, elapsed = "", 0.0
-    if text or STT_FALLBACK_MODEL == STT_MODEL:
-        return text, elapsed
-    try:
-        fallback_text, fallback_elapsed = stt_unsloth(
-            wav_path, STT_FALLBACK_MODEL, api_url=STT_FALLBACK_URL
-        )
-        log(f"STT fallback Parakeet {fallback_elapsed:.1f}s")
-        return fallback_text, fallback_elapsed
-    except Exception as exc:
-        log(f"STT fallback Parakeet falhou ({type(exc).__name__})")
-        return "", 0.0
+    attempts = [(STT_URL, STT_MODEL), (STT_FALLBACK_URL, STT_FALLBACK_MODEL)]
+    # When both configured choices point to the VPS, try the homelab's two
+    # resident-on-demand models before considering any laptop-local engine.
+    if STT_URL == AUDIO_URL and STT_FALLBACK_URL == AUDIO_URL:
+        attempts.extend([
+            (HOMELAB_AUDIO_URL, STT_MODEL),
+            (HOMELAB_AUDIO_URL, STT_FALLBACK_MODEL),
+        ])
+    seen = set()
+    for endpoint, model in attempts:
+        key = (endpoint.rstrip("/"), model)
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            text, elapsed = stt_unsloth(wav_path, model, api_url=endpoint)
+            if text:
+                log(f"STT {model} em {endpoint} {elapsed:.1f}s")
+                return text, elapsed
+        except Exception as exc:
+            host = "VPS" if endpoint == AUDIO_URL else "homelab"
+            log(f"STT {host}/{model} falhou ({type(exc).__name__})")
+    return "", 0.0
 
 def llm(texto):
     t0 = time.time()
@@ -331,7 +338,10 @@ def pipeline(samples, mic_name):
                 txt, t_stt = "", 0.0
         else:
             txt, t_stt = transcribe_with_fallback(wav_path)
-        if not txt and os.environ.get("DRISA_STT_FALLBACK", "").strip().lower() in ("1", "true", "yes", "local", "whisper"):
+        local_fallback_allowed = os.environ.get("DRISA_STT_LAPTOP_FALLBACK", "true").strip().lower() not in (
+            "0", "false", "no", "off"
+        )
+        if local_fallback_allowed and not txt and os.environ.get("DRISA_STT_FALLBACK", "").strip().lower() in ("1", "true", "yes", "local", "whisper"):
             txt, t_stt = stt_whisper_cpp(wav_path)
         if filtro(txt):
             with _lock:

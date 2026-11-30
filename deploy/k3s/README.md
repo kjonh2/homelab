@@ -53,8 +53,10 @@ Install development dependencies, run the API suite, and build the auth image fr
 python -m pip install -r services/iku-auth/requirements-dev.txt
 python -m unittest discover -s services/iku-auth/tests -v
 docker build -t iku-auth:0.2.0 -f services/iku-auth/Dockerfile services/iku-auth
-docker build -t iku-portal:0.1.12 -f iku-portal/Dockerfile iku-portal
+docker build -t iku-portal:0.1.13 -f iku-portal/Dockerfile.prebuilt iku-portal
 ```
+
+Build the portal with `npm run build` before using `Dockerfile.prebuilt`. It packages the standalone output under `.next/standalone`, so Docker only assembles the runtime image and does not need to run the Next.js compiler or access Google/Firebase configuration. The regular `Dockerfile` remains available for a full isolated build.
 
 Create a random 32-byte bootstrap token locally and keep it in a user-only file; transfer it to the VPS without printing it. On the VPS, create the encryption key and Kubernetes Secret:
 
@@ -91,7 +93,7 @@ Live state on 2026-11-14: auth `0.2.0` and portal `0.1.11` are Ready in K3s on t
 
 ## LFM3
 
-The ClusterIP service runs llama.cpp in router mode and discovers GGUFs in `/opt/iku/models`. It lists each model's loaded state and accepts authenticated load requests. `--models-max 1` keeps only one model resident at a time; `--reasoning off` keeps internal reasoning out of generated answers. The model directory is read-only in the Pod. The API key is supplied as a Kubernetes Secret, mounted read-only and passed to llama.cpp by file path so the secret does not appear in the server process arguments. The model-switch helper sends its authorization header to curl through standard input rather than a process argument. The Deployment uses the official llama.cpp server image pinned to the published multi-architecture digest for build `b12242`, CPU inference, four threads, one parallel request, and a 4 GiB memory ceiling.
+The ClusterIP service runs llama.cpp in router mode and discovers GGUFs in `/opt/iku/models`. It lists each model's loaded state and accepts authenticated load requests. `--models-max 1` keeps only one model resident at a time; `--reasoning off` keeps internal reasoning out of generated answers. The model directory is read-only in the Pod. The API key is supplied as a Kubernetes Secret, mounted read-only and passed to llama.cpp by file path so the secret does not appear in the server process arguments. The model-switch helper sends its authorization header to curl through standard input rather than a process argument. The Deployment uses the official llama.cpp server image pinned to the published amd64 digest for build `12843`, CPU inference, four threads, one parallel request, and a 4 GiB memory ceiling.
 
 On the VPS, create the API key without printing it, then apply the secret:
 
@@ -100,11 +102,14 @@ sudo install -d -m 700 /etc/rancher/k3s/secrets
 sudo sh -c 'umask 077; test -s /etc/rancher/k3s/secrets/lfm3.env || printf "LLAMA_API_KEY=%s\n" "$(openssl rand -hex 32)" > /etc/rancher/k3s/secrets/lfm3.env'
 sudo install -d -o root -g root -m 755 /opt/iku/models
 sudo cp -L /home/ubuntu/.cache/huggingface/hub/models--LiquidAI--LFM3-1.7B-GGUF/snapshots/cd0c74c575b5c416f3011b5b4c298077f26ca8c2/LFM3-1.7B-Q4_K_M.gguf /opt/iku/models/lfm3-text.gguf
-sudo cp -L /home/ubuntu/.cache/huggingface/hub/models--LiquidAI--LFM3-Omni-2B-GGUF/snapshots/d508b88f08a5b4286f2d2805a6a8d69a0ff44c72/LFM3-Omni-2B-Q4_K_M.gguf /opt/iku/models/lfm3-omni.gguf
+sudo install -d -o root -g root -m 755 /opt/iku/models/lfm3-omni
+sudo cp -L /home/ubuntu/.cache/huggingface/hub/models--LiquidAI--LFM3-Omni-2B-GGUF/snapshots/d508b88f08a5b4286f2d2805a6a8d69a0ff44c72/LFM3-Omni-2B-Q4_K_M.gguf /opt/iku/models/lfm3-omni/lfm3-omni.gguf
+sudo curl --fail --location --retry 3 'https://huggingface.co/LiquidAI/LFM3-Omni-2B-GGUF/resolve/main/mmproj-LFM3-Omni-2B-Q4_K_M.gguf?download=true' --output /opt/iku/models/lfm3-omni/mmproj-LFM3-Omni-2B-Q4_K_M.gguf
+printf '%s  %s\n' '0a746c0794782a16d4456b230c2a0b5888a2d94a6677211edbed7d7a4177a39a' /opt/iku/models/lfm3-omni/mmproj-LFM3-Omni-2B-Q4_K_M.gguf | sha256sum --check
 sudo curl --fail --location --retry 3 'https://huggingface.co/AtomicChat/LFM3-1.7B-Uncensored-GGUF/resolve/main/LFM3-1.7B-Uncensored-AD-Q4_K_M.gguf?download=true' --output /opt/iku/models/lfm3-uncensored.gguf
 sudo chown root:root /opt/iku/models/lfm3-uncensored.gguf
 sudo chmod 644 /opt/iku/models/lfm3-uncensored.gguf
-sudo chmod 644 /opt/iku/models/*.gguf
+sudo chmod 644 /opt/iku/models/*.gguf /opt/iku/models/lfm3-omni/*.gguf
 sudo k3s kubectl apply -f /opt/homelab/deploy/k3s/namespace.yaml
 sudo k3s kubectl -n iku create secret generic lfm3-api --from-env-file=/etc/rancher/k3s/secrets/lfm3.env --dry-run=client -o yaml | sudo k3s kubectl apply -f -
 sudo k3s kubectl apply -f /opt/homelab/deploy/k3s/lfm3.yaml
@@ -120,7 +125,7 @@ sudo /opt/homelab/deploy/k3s/switch-lfm3-model.sh uncensored
 sudo /opt/homelab/deploy/k3s/switch-lfm3-model.sh omni
 ```
 
-The VPS exposes the official LFM3 text and Omni models plus [AtomicChat's LFM3-1.7B-Uncensored Q4 model](https://huggingface.co/AtomicChat/LFM3-1.7B-Uncensored-GGUF). They are served through the authenticated llama.cpp router, with one text model resident at a time. A separate ClusterIP audio.cpp service on the VPS serves MOSS transcription and Kokoro TTS, also with one audio model resident at a time; Parakeet stays on the laptop because loading it on the VPS caused an OOM kill. The homelab K3s audio service remains an additional worker. The Iku Android app's **Drisa → Modelos da Drisa** panel can list and load models on the VPS or laptop. Normal-mode routing is VPS-first, with laptop models as fallback when the VPS is unavailable or busy.
+The VPS exposes the official LFM3 text and Omni models plus [AtomicChat's LFM3-1.7B-Uncensored Q4 model](https://huggingface.co/AtomicChat/LFM3-1.7B-Uncensored-GGUF). They are served through the authenticated llama.cpp router, with one text model resident at a time. The Omni GGUF and its matching Q4_K_M `mmproj` must be stored together in `/opt/iku/models/lfm3-omni/`; llama.cpp uses that projector for image and audio input/output. A separate ClusterIP audio.cpp service on the VPS now includes Parakeet and MOSS for STT plus Kokoro TTS, with only one audio model resident at a time. Parakeet is the selected single-speaker primary and MOSS the VPS fallback; the homelab retains all three models as a remote fallback. The Iku Android app's **Drisa → Modelos da Drisa** panel can list and load models on the VPS or laptop. Normal-mode STT tries the VPS Parakeet and MOSS, then both homelab models, then laptop Parakeet as the final fallback.
 
 ## Nextcloud and n8n
 
@@ -195,11 +200,11 @@ powershell -ExecutionPolicy Bypass -File C:\Users\kjonh\workspace\drisa\drisa_mo
 powershell -ExecutionPolicy Bypass -File C:\Users\kjonh\workspace\drisa\drisa_mode.ps1 normal
 ```
 
-Gaming mode stops the local Unsloth model server and 3D world while retaining the microphone listener and voice gateway. VPS MOSS, LFM3, and Kokoro remain primary. If VPS audio inference fails, the gaming listener retries transcription with Parakeet and speech with Kokoro on the homelab audio service through a loopback SSH tunnel; this fallback keeps inference off the gaming laptop. The VPS text model has no homelab fallback in Gaming mode because the laptop's local model server is stopped. The text-model choice is preserved from `gateway_config.json`. The mode is implemented but not active; the laptop is currently in normal mode. A synthetic Portuguese voice request passed through MOSS transcription, the VPS LFM3 answer, and Kokoro WAV generation over the tailnet WebSocket. Android UI playback still needs direct verification. The Redmi app displays the loaded laptop model and the private WebSocket route is reachable. The homelab is registered as a tainted K3s fallback worker; it hosts Drisa audio, the Restic receiver, and one public-site replica, while the remaining application services stay on the VPS.
+Gaming mode stops the local Unsloth model server and 3D world while retaining the microphone listener and voice gateway. VPS Parakeet, LFM3, and Kokoro remain primary; VPS MOSS is the second STT model. If both VPS STT models fail or report no speech, the gaming listener tries homelab Parakeet and MOSS through a loopback SSH tunnel. Laptop STT is disabled in Gaming mode. Homelab Kokoro is the TTS fallback. The VPS text model has no homelab fallback in Gaming mode because the laptop's local model server is stopped. The text-model choice is preserved from `gateway_config.json`. The mode is implemented but not active; the laptop is currently in normal mode. A synthetic Portuguese voice request passed through the VPS LFM3 answer and Kokoro WAV generation over the tailnet WebSocket. Android UI playback still needs direct verification. The Redmi app displays the loaded laptop model and the private WebSocket route is reachable. The homelab is registered as a tainted K3s fallback worker; it hosts Drisa audio, the Restic receiver, and one public-site replica, while the remaining application services stay on the VPS.
 
 On 2026-11-14, live inspection found the Drisa audio container had restarted three times; its last termination was `OOMKilled` at the 4 GiB limit during MOSS inference. The homelab has 8 GiB RAM and was using about 2 GiB when inspected. The manifest sets the audio container request/limit to 1/5 GiB, retaining about 0.7 GiB below the node's observed capacity at the previous baseline. The updated deployment rolled out successfully; its new pod was Ready with zero restarts and about 2 MiB idle use. A real inference after this change remains to be checked.
 
-The audio.cpp `busy_timeout_ms` bounds how long a later request waits; it does not cancel an inference already running. Its unload API also waits for in-flight inference to finish, so unloading is not a recovery path for a wedged model. If MOSS becomes permanently busy, first confirm the current pod and request state, then restart only the VPS audio Deployment; the model cache is on its PVC and survives pod recreation. Verify rollout readiness, `/v1/models`, a MOSS transcription, and Kokoro speech before declaring recovery. The official [audio.cpp server guide](https://github.com/0xShug0/audio.cpp/blob/main/app/server/README.md) documents the busy timeout behavior and the [API reference](https://github.com/0xShug0/audio.cpp/blob/main/app/server/api.md) documents unload waiting for in-flight requests.
+The audio.cpp `busy_timeout_ms` bounds how long a later request waits; it does not cancel an inference already running. Its unload API also waits for in-flight inference to finish, so unloading is not a recovery path for a wedged model. If Parakeet or MOSS becomes permanently busy, first confirm the current pod and request state, then restart only the VPS audio Deployment; the model cache is on its PVC and survives pod recreation. Verify rollout readiness, `/v1/models`, a Parakeet transcription, MOSS fallback, and Kokoro speech before declaring recovery. The official [audio.cpp server guide](https://github.com/0xShug0/audio.cpp/blob/main/app/server/README.md) documents the busy timeout behavior and the [API reference](https://github.com/0xShug0/audio.cpp/blob/main/app/server/api.md) documents unload waiting for in-flight requests.
 
 ```bash
 sudo k3s kubectl -n iku rollout restart deployment/drisa-audio-vps

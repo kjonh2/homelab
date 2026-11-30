@@ -45,6 +45,13 @@ data:
           "mode": "offline"
         },
         {
+          "id": "parakeet",
+          "family": "parakeet_tdt",
+          "path": "/app/models/Parakeet-TDT-0.6B-v3-GGUF",
+          "task": "asr",
+          "mode": "offline"
+        },
+        {
           "id": "kokoro",
           "family": "kokoro_tts",
           "path": "/app/models/Kokoro-82M-GGUF",
@@ -110,6 +117,33 @@ spec:
           imagePullPolicy: IfNotPresent
           command: ["/app/entrypoint.sh"]
           args: ["model-manager", "install", "moss_transcribe_diarize_q4_k", "--models-dir", "/app/models"]
+          env:
+            - name: HOME
+              value: /tmp
+            - name: TMPDIR
+              value: /tmp
+          volumeMounts:
+            - name: models
+              mountPath: /app/models
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+        - name: install-parakeet
+          image: ghcr.io/0xshug0/audio.cpp@sha256:15941f22b16d6cfab94cae5e34ddd5e05c9e3087df51c9d5f98b98fe343b2401
+          imagePullPolicy: IfNotPresent
+          command: ["/app/entrypoint.sh"]
+          args: ["model-manager", "install", "parakeet_tdt_q8_0", "--models-dir", "/app/models"]
           env:
             - name: HOME
               value: /tmp

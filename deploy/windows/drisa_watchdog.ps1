@@ -36,15 +36,17 @@ function Set-DrisaRuntimeEnvironment([bool]$GamingMode) {
     $env:DRISA_HOMELAB_AUDIO_URL = if ($config.homelab_audio_url) { $config.homelab_audio_url } else { 'http://127.0.0.1:8766/v1' }
     $env:DRISA_STT_ENGINE = if ($config.stt_engine) { $config.stt_engine } else { 'api' }
     $env:DRISA_TTS_ENGINE = if ($config.tts_engine) { $config.tts_engine } else { 'api' }
-    $env:DRISA_STT_MODEL = if ($config.stt_model) { $config.stt_model } else { 'moss' }
-    $env:DRISA_STT_FALLBACK_MODEL = if ($config.fallback_stt_model) { $config.fallback_stt_model } else { 'parakeet' }
+    $env:DRISA_STT_MODEL = if ($config.stt_model) { $config.stt_model } else { 'parakeet' }
+    $env:DRISA_STT_FALLBACK_MODEL = if ($config.fallback_stt_model) { $config.fallback_stt_model } else { 'moss' }
     $env:DRISA_STT_HOST = if ($config.stt_host) { $config.stt_host } else { 'pc' }
-    $env:DRISA_STT_FALLBACK_HOST = if ($config.fallback_stt_host) { $config.fallback_stt_host } else { 'pc' }
-    $env:DRISA_STT_FALLBACK_URL = if ($config.fallback_stt_url) { $config.fallback_stt_url } else { $env:DRISA_UNSLOTH_URL }
+    $env:DRISA_STT_FALLBACK_HOST = if ($config.fallback_stt_host) { $config.fallback_stt_host } else { 'vps' }
+    $env:DRISA_STT_LOCAL_FALLBACK_MODEL = if ($config.laptop_stt_fallback_model) { $config.laptop_stt_fallback_model } else { 'audio-cpp/audio.cpp-gguf/Parakeet-TDT-0.6B-v3-GGUF' }
+    $env:DRISA_STT_LAPTOP_FALLBACK = if ($GamingMode) { 'false' } elseif ($null -ne $config.laptop_stt_fallback) { [string]$config.laptop_stt_fallback } else { 'true' }
+    $env:DRISA_STT_FALLBACK_URL = if ($config.fallback_stt_url) { $config.fallback_stt_url } elseif ($env:DRISA_STT_FALLBACK_HOST -eq 'homelab') { $env:DRISA_HOMELAB_AUDIO_URL } elseif ($env:DRISA_STT_FALLBACK_HOST -eq 'vps') { $env:DRISA_AUDIO_URL } else { $env:DRISA_UNSLOTH_URL }
     $env:DRISA_STT_URL = if ($config.stt_url) { $config.stt_url } elseif ($env:DRISA_STT_HOST -in @('homelab', 'vps')) { $env:DRISA_AUDIO_URL } else { $env:DRISA_UNSLOTH_URL }
     $env:DRISA_LLM_MODEL = if ($config.llm_model) { $config.llm_model } else { 'AtomicChat/LFM3-1.7B-Uncensored-GGUF' }
     $env:DRISA_LLM_HOST = if ($config.llm_host) { $config.llm_host } else { 'pc' }
-    $env:DRISA_LLM_MAX_TOKENS = '64'
+    $env:DRISA_LLM_MAX_TOKENS = '256'
     if ($config.llm_url) { $env:DRISA_LLM_URL = $config.llm_url }
     $env:DRISA_LLM_FALLBACK_URL = if ($config.llm_fallback_url) { $config.llm_fallback_url } else { $env:DRISA_UNSLOTH_URL }
     $env:DRISA_LLM_FALLBACK_MODEL = if ($config.llm_fallback_model) { $config.llm_fallback_model } else { $env:DRISA_LLM_MODEL }
@@ -52,7 +54,8 @@ function Set-DrisaRuntimeEnvironment([bool]$GamingMode) {
     $env:DRISA_TTS_HOST = if ($config.tts_host) { $config.tts_host } else { 'pc' }
     $env:DRISA_TTS_URL = if ($config.tts_url) { $config.tts_url } elseif ($env:DRISA_TTS_HOST -in @('homelab', 'vps')) { $env:DRISA_AUDIO_URL } else { $env:DRISA_UNSLOTH_URL }
     $env:DRISA_TTS_FALLBACK_MODEL = if ($config.tts_fallback_model) { $config.tts_fallback_model } else { 'audio-cpp/audio.cpp-gguf/Kokoro-82M-GGUF' }
-    $env:DRISA_TTS_FALLBACK_URL = if ($config.tts_fallback_url) { $config.tts_fallback_url } else { $env:DRISA_UNSLOTH_URL }
+    $env:DRISA_TTS_FALLBACK_HOST = if ($config.tts_fallback_host) { $config.tts_fallback_host } else { 'pc' }
+    $env:DRISA_TTS_FALLBACK_URL = if ($config.tts_fallback_url) { $config.tts_fallback_url } elseif ($env:DRISA_TTS_FALLBACK_HOST -eq 'homelab') { $env:DRISA_HOMELAB_AUDIO_URL } elseif ($env:DRISA_TTS_FALLBACK_HOST -eq 'vps') { $env:DRISA_AUDIO_URL } else { $env:DRISA_UNSLOTH_URL }
     $env:DRISA_TTS_VOICE = if ($config.tts_voice) { $config.tts_voice } else { 'pf_dora' }
     $env:DRISA_AUDIO_KEY = if ($config.audio_key) { $config.audio_key } else { '' }
 
@@ -366,7 +369,7 @@ try {
         Ensure-DrisaVpsAudioTunnel
     }
     Ensure-DrisaPostgresTunnel
-    if ($env:DRISA_STT_HOST -eq 'homelab' -or $env:DRISA_TTS_HOST -eq 'homelab') {
+    if ($env:DRISA_STT_HOST -eq 'homelab' -or $env:DRISA_STT_FALLBACK_HOST -eq 'homelab' -or $env:DRISA_TTS_HOST -eq 'homelab') {
         Ensure-DrisaAudioTunnel
     }
     if ($gamingMode) { Ensure-DrisaAudioTunnel }

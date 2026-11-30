@@ -3,7 +3,7 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#14121F"
+    android:background="@color/iku_background"
     android:fillViewport="true"
     android:scrollbars="none">
 
@@ -18,7 +18,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Controlo da Impressora"
-            android:textColor="#C9A6FF"
+            android:textColor="@color/iku_primary"
             android:textSize="22sp"
             android:textStyle="bold" />
 
@@ -28,7 +28,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:text="Geeetech i3 Pro W"
-            android:textColor="#8E8AA8"
+            android:textColor="@color/iku_muted"
             android:textSize="13sp" />
 
         <!-- Cartão de estado -->
@@ -44,7 +44,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="Estado"
-                android:textColor="#8E8AA8"
+                android:textColor="@color/iku_muted"
                 android:textSize="12sp"
                 android:textAllCaps="true" />
 

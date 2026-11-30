@@ -4,8 +4,12 @@
   "private": true,
   "scripts": {
     "dev": "next dev --hostname 0.0.0.0",
+    "predev": "node scripts/generate-design-tokens.mjs",
     "build": "next build",
-    "start": "next start --hostname 0.0.0.0"
+    "prebuild": "node scripts/generate-design-tokens.mjs",
+    "start": "next start --hostname 0.0.0.0",
+    "prestart": "node scripts/generate-design-tokens.mjs",
+    "generate:design-tokens": "node scripts/generate-design-tokens.mjs"
   },
   "dependencies": {
     "lucide-react": "1.72.0",

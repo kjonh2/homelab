@@ -12,6 +12,8 @@ Nextcloud's `user_oidc` provider is configured for Iku Auth. The existing Nextcl
 
 Portal `0.1.11` and Auth `0.2.0` were observed deployed on the VPS on 2026-11-14. The portal's Google configuration endpoint returned `configured: true`, and the rendered login page displayed the Google sign-in button after client hydration. The Redmi was offline on Tailscale and absent from ADB during the same check, so current Android playback and session state still need device-side verification.
 
+On 2026-11-30, both K3s nodes were `Ready` and all `iku` namespace pods were `Running`. Public checks returned HTTP 200 for the landing page, portal login, Nextcloud login, and Nextcloud status (`installed: true`, maintenance off, no DB upgrade pending). The live Google config endpoint returned HTTP 200 with `configured: true`; a browser rendered the Google Identity Services button after hydration. Opening the portal through the VPS tailnet hostname redirected to canonical `https://app.iknowu.org/login`, where the same button rendered. The previous Google `origin_mismatch` was not reproduced; the credential exchange itself was not attempted in this check, so an actual Google sign-in remains unverified.
+
 ## Development
 
 ```powershell

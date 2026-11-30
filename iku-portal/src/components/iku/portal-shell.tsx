@@ -8,9 +8,10 @@ import {
   FileClock, House, LayoutDashboard, LockKeyhole, Menu, MonitorSmartphone,
   Settings2, ShieldCheck, Sparkles, UserRound, X,
 } from "lucide-react";
-import { portalSections } from "@/lib/portal-sections";
+import { portalNavigation, portalSections } from "@/lib/portal-sections";
 
 const icons = {
+  home: House,
   layout: LayoutDashboard,
   user: UserRound,
   devices: MonitorSmartphone,
@@ -29,16 +30,13 @@ function NavItems({ close, isAdmin }: { close?: () => void; isAdmin: boolean }) 
   const pathname = usePathname();
   return (
     <>
-      <Link className={`nav-link ${pathname === "/" ? "active" : ""}`} href="/" onClick={close}>
-        <House size={18} strokeWidth={1.8} /><span>Início</span>
-      </Link>
-      {portalSections.filter((section) => section.slug !== "admin" || isAdmin).map((section) => {
-        const Icon = icons[section.icon as keyof typeof icons];
-        const active = pathname === `/${section.slug}`;
+      {portalNavigation.filter((item) => !item.adminOnly || isAdmin).map((item) => {
+        const Icon = icons[item.icon as keyof typeof icons];
+        const active = pathname === item.href;
         return (
-          <Link key={section.slug} className={`nav-link ${active ? "active" : ""}`} href={`/${section.slug}`} onClick={close}>
-            <Icon size={18} strokeWidth={1.8} /><span>{section.label}</span>
-            {section.slug === "admin" && <span className="nav-lock" aria-label="Acesso restrito"><LockKeyhole size={13} /></span>}
+          <Link key={item.key} className={`nav-link ${active ? "active" : ""}`} href={item.href} onClick={close}>
+            <Icon size={18} strokeWidth={1.8} /><span>{item.label}</span>
+            {item.adminOnly && <span className="nav-lock" aria-label="Acesso restrito"><LockKeyhole size={13} /></span>}
           </Link>
         );
       })}

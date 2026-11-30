@@ -2,6 +2,7 @@ package com.iknowu.app
 
 import android.content.Context
 import android.net.Uri
+import org.json.JSONObject
 
 /** Private service links. The user supplies the VPS MagicDNS HTTPS name once. */
 object ServiceCatalog {
@@ -41,39 +42,22 @@ object ServiceCatalog {
     fun servicos(context: Context): List<ServiceItem> {
         val configured = serverBaseUrl(context).isNotBlank()
         val pendingLabel = if (configured) "Ligação por verificar" else "Configurar acesso"
-        return listOf(
-            ServiceItem(
-                id = "portal",
-                nome = "Iku Portal",
-                url = serviceUrl(context, 443),
-                descricao = "Painel do teu homelab",
-                estado = pendingLabel,
-                estadoOk = false
-            ),
-            ServiceItem(
-                id = "cloud",
-                nome = "Iku Cloud",
-                url = serviceUrl(context, 8444),
-                descricao = "Ficheiros e espaço pessoal",
-                estado = pendingLabel,
-                estadoOk = false
-            ),
-            ServiceItem(
-                id = "n8n",
-                nome = "Automações",
-                url = serviceUrl(context, 8443),
-                descricao = "Workflows com n8n",
-                estado = pendingLabel,
-                estadoOk = false
-            ),
-            ServiceItem(
-                id = "lfm3",
-                nome = "Modelos LFM3",
-                url = serviceUrl(context, 8445),
-                descricao = "API privada · texto e Omni",
-                estado = pendingLabel,
-                estadoOk = false
-            )
-        )
+        val catalog = context.assets.open("services.json").bufferedReader().use { reader ->
+            JSONObject(reader.readText()).getJSONArray("services")
+        }
+        return (0 until catalog.length()).map { index -> catalog.getJSONObject(index) }
+            .filter { it.optBoolean("androidVisible", false) }
+            .map { service ->
+                val id = service.getString("id")
+                ServiceItem(
+                    id = id,
+                    nome = service.getString("name"),
+                    url = serviceUrl(context, service.getInt("port")),
+                    descricao = service.getString("description"),
+                    estado = pendingLabel,
+                    estadoOk = false,
+                    icon = service.getString("icon")
+                )
+            }
     }
 }

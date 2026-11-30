@@ -67,7 +67,7 @@ class ServicesShortcutFragment : Fragment() {
             val card = cardBinding.root as FrameLayout
 
             // Ícone (com fallback genérico)
-            val iconRes = iconeParaServico(servico.id)
+            val iconRes = iconeParaServico(servico.icon)
             cardBinding.icServico.setImageResource(iconRes)
 
             // Nome e descrição
@@ -155,10 +155,8 @@ class ServicesShortcutFragment : Fragment() {
     }
 
     /** Ícone por serviço; novos serviços sem mapeamento caem no genérico. */
-    private fun iconeParaServico(id: String): Int = when (id) {
-        "hermes" -> R.drawable.service_icon_hermes
-        "grafana" -> R.drawable.service_icon_grafana
-        "n8n" -> R.drawable.service_icon_n8n
+    private fun iconeParaServico(icon: String): Int = when (icon) {
+        "boxes" -> R.drawable.service_icon_n8n
         else -> R.drawable.service_icon_generic
     }
 }

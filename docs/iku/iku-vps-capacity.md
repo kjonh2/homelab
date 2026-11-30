@@ -76,3 +76,16 @@ Nova verificação em 2026-11-15 via SSH Tailscale: ambos os nós continuam `Rea
 Numa verificação posterior em 2026-11-15, o Nextcloud tinha falhas de readiness/liveness porque `/status.php` excedia o timeout implícito de 1 segundo durante carga; os logs mostravam respostas 200 entre timeouts e o processo estava a ser reiniciado pelo liveness probe. Aumentei `timeoutSeconds` para 5 nas duas probes, mantendo imagem, volumes e dados inalterados. O rollout terminou com Nextcloud `1/1 Running`, zero reinícios no pod novo. Nesse instante, `kubectl top nodes` mostrou VPS em 3192m CPU (79%) e 6284 MiB (81%), e homelab em 365m (9%) e 4290 MiB (54%). É uma amostra durante carga, não uma média; confirma que o VPS não tem folga segura para acrescentar Unsloth Studio em paralelo. A inferência LFM3 existente continua a ser servida pelo `llama.cpp` com modelos GGUF e um modelo residente de cada vez.
 
 Na verificação seguinte, `metrics-server` acumulava falhas de probes HTTPS com o mesmo timeout implícito de 1 segundo; o APIService ficou temporariamente sem métricas. O pod estava novamente Ready e `kubectl top nodes` voltou a funcionar; o host tinha 1,2 GiB disponíveis e nenhuma swap. `deploy/k3s/relax-metrics-server-probes.sh` eleva os timeouts de readiness/liveness para 5 segundos e confirma o rollout e a API de métricas. Apliquei-o à VPS para reduzir reinícios falsos durante carga. O rollout teve um pico instantâneo de 88% de memória; na segunda execução idempotente, com as duas aplicações estáveis e sem reinícios, o nó estava a 72% e as métricas respondiam. É um patch ao Deployment do addon K3s; volta a executá-lo após uma atualização que reverta a configuração.
+
+### Ensaio comparável no VPS — 2026-11-30
+
+Com os modelos do LFM3 carregados um de cada vez, enviei o mesmo pedido de texto em português europeu e medi o `timings.predicted_per_second` da API `llama.cpp`:
+
+| Modelo | Tokens de saída | Descodificação | Tokens/s |
+|---|---:|---:|---:|
+| `lfm3-omni` | 65 | 3,35 s | 19,1 |
+| `lfm3-uncensored` | 121 | 6,89 s | 17,4 |
+
+São amostras únicas, texto apenas, depois de cada modelo estar carregado; não são garantias de desempenho. Após a comparação, `lfm3-uncensored` foi restaurado e confirmado como único modelo residente. Às 06:27, `free -h` indicou 4,4 GiB disponíveis; `kubectl top` mostrou VPS a 3.301 MiB/42%, LFM3 a 1.036 MiB e áudio VPS a 271 MiB.
+
+O ensaio de entrada direta combinando áudio e imagem sintéticos no Omni foi rejeitado pela revisão automática da execução antes de ser enviado; não houve entrada multimodal processada. A rota multimodal continua por verificar, e o sistema Drisa continua a usar MOSS/Parakeet e Kokoro para STT/TTS.

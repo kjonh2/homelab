@@ -69,7 +69,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: llama-server
-          image: ghcr.io/ggml-org/llama.cpp:server-b12242@sha256:4d2de15a0ffbce704777c64026b40512a71e0bbc0b303a5fe5ea9bf71760dff9
+          image: ghcr.io/ggml-org/llama.cpp@sha256:2d62a30809b90a704f34e5c659e9d95d5361c886ff426268d1639e4af558a661
           imagePullPolicy: IfNotPresent
           args:
             - --models-dir

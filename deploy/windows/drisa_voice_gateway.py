@@ -29,7 +29,10 @@ from pathlib import Path
 import websockets
 from drisa_speech_text import is_utterance_echo, prepare_spoken_text
 from drisa_memory import chat as memory_chat
+from drisa_memory import store_turn as store_memory_turn
 from drisa_model_loader import VPS_MODELS_URL, ensure_vps_llm_model_loaded
+from drisa_prompt import system_prompt as build_system_prompt
+from drisa_tools import codex_request
 
 BASE = Path(os.environ.get("DRISA_HOME", str(Path.home() / "workspace" / "drisa")))
 WHISPER_EXE = Path(os.environ.get("DRISA_WHISPER_EXE", r"C:\Whisper.Cpp\whisper-cli.exe"))
@@ -42,6 +45,8 @@ BRIDGE_TEXT = BASE / "drisa_text.tmp"
 BRIDGE_RESP = BASE / "drisa_response.tmp"
 MAX_AUDIO_BYTES = 6 * 1024 * 1024
 MAX_AUDIO_BASE64_CHARS = ((MAX_AUDIO_BYTES + 2) // 3) * 4
+MAX_IMAGE_BYTES = 1024 * 1024
+MAX_IMAGE_BASE64_CHARS = ((MAX_IMAGE_BYTES + 2) // 3) * 4
 MAX_WEBSOCKET_MESSAGE_BYTES = 8 * 1024 * 1024
 STT_TIMEOUT_SECONDS = 210
 LLM_TIMEOUT_SECONDS = 150
@@ -81,7 +86,7 @@ async def broadcast_event(source, message):
             ACTIVE_CLIENT_POLICIES.pop(client, None)
 
 
-async def process_text_turn(ws, device_id, user, text, policy):
+async def process_text_turn(ws, device_id, user, text, policy, user_content=None):
     text = text.strip()[:4000]
     if not text:
         await ws.send(json.dumps({"type": "audio_error", "message": "A transcrição ficou vazia."}, ensure_ascii=False))
@@ -100,7 +105,10 @@ async def process_text_turn(ws, device_id, user, text, policy):
     })
     await asyncio.to_thread(send_to_drisa, text, user)
     try:
-        reply = await asyncio.wait_for(asyncio.to_thread(llm_reply, text), timeout=LLM_TIMEOUT_SECONDS)
+        reply_call = asyncio.to_thread(llm_reply, text, user_content) if user_content is not None else asyncio.to_thread(llm_reply, text)
+        reply = await asyncio.wait_for(
+            reply_call, timeout=LLM_TIMEOUT_SECONDS
+        )
     except asyncio.TimeoutError:
         await broadcast_event(ws, {"type": "audio_error", "message": "A resposta do modelo demorou demasiado. Tenta novamente."})
         return
@@ -116,18 +124,18 @@ async def process_text_turn(ws, device_id, user, text, policy):
     await asyncio.to_thread(log_to_obsidian, device_id, user, reply, "drisa")
     await broadcast_event(ws, {"type": "reply", "text": reply})
     await broadcast_event(ws, {
-        "type": "processing", "stage": "tts", "message": "Resposta pronta; a gerar voz Kokoro."
+        "type": "processing", "stage": "tts", "message": "Resposta pronta; a preparar voz da Drisa."
     })
     try:
-        audio = await asyncio.wait_for(asyncio.to_thread(tts_kokoro, reply), timeout=TTS_TIMEOUT_SECONDS)
+        audio = await asyncio.wait_for(asyncio.to_thread(tts_for_selected_model, reply), timeout=TTS_TIMEOUT_SECONDS)
     except asyncio.TimeoutError:
-        await broadcast_event(ws, {"type": "audio_error", "message": "A geração de voz Kokoro demorou demasiado."})
+        await broadcast_event(ws, {"type": "audio_error", "message": "A geração de voz demorou demasiado."})
         return
     except Exception:
-        await broadcast_event(ws, {"type": "audio_error", "message": "A Drisa respondeu, mas não conseguiu gerar o áudio Kokoro."})
+        await broadcast_event(ws, {"type": "audio_error", "message": "A Drisa respondeu, mas não conseguiu gerar o áudio."})
         return
     if not audio:
-        await broadcast_event(ws, {"type": "audio_error", "message": "A Drisa respondeu, mas não conseguiu gerar o áudio Kokoro."})
+        await broadcast_event(ws, {"type": "audio_error", "message": "A Drisa respondeu, mas não conseguiu gerar o áudio."})
         return
     await broadcast_event(ws, {
         "type": "tts", "audio_b64": base64.b64encode(audio).decode(), "format": "wav_24000"
@@ -153,18 +161,18 @@ async def publish_completed_turn(ws, device_id, user, text, reply, policy):
     await broadcast_event(ws, {"type": "transcript", "text": text})
     await broadcast_event(ws, {"type": "reply", "text": reply})
     await broadcast_event(ws, {
-        "type": "processing", "stage": "tts", "message": "Resposta pronta; a gerar voz Kokoro."
+        "type": "processing", "stage": "tts", "message": "Resposta pronta; a preparar voz da Drisa."
     })
     try:
-        audio = await asyncio.wait_for(asyncio.to_thread(tts_kokoro, reply), timeout=TTS_TIMEOUT_SECONDS)
+        audio = await asyncio.wait_for(asyncio.to_thread(tts_for_selected_model, reply), timeout=TTS_TIMEOUT_SECONDS)
     except asyncio.TimeoutError:
-        await broadcast_event(ws, {"type": "audio_error", "message": "A geração de voz Kokoro demorou demasiado."})
+        await broadcast_event(ws, {"type": "audio_error", "message": "A geração de voz demorou demasiado."})
         return
     except Exception:
-        await broadcast_event(ws, {"type": "audio_error", "message": "A Drisa respondeu, mas não conseguiu gerar o áudio Kokoro."})
+        await broadcast_event(ws, {"type": "audio_error", "message": "A Drisa respondeu, mas não conseguiu gerar o áudio."})
         return
     if not audio:
-        await broadcast_event(ws, {"type": "audio_error", "message": "A Drisa respondeu, mas não conseguiu gerar o áudio Kokoro."})
+        await broadcast_event(ws, {"type": "audio_error", "message": "A Drisa respondeu, mas não conseguiu gerar o áudio."})
         return
     await broadcast_event(ws, {
         "type": "tts", "audio_b64": base64.b64encode(audio).decode(), "format": "wav_24000"
@@ -180,10 +188,12 @@ DEFAULT_CONFIG = {
     "audio_url": "http://127.0.0.1:8767/v1",
     "stt_url": "http://127.0.0.1:8767/v1",
     "stt_host": "vps",
-    "stt_model": "audio-cpp/audio.cpp-gguf/MOSS-Transcribe-Diarize-GGUF",
-    "fallback_stt_model": "audio-cpp/audio.cpp-gguf/Parakeet-TDT-0.6B-v3-GGUF",
-    "fallback_stt_host": "pc",
-    "fallback_stt_url": "http://127.0.0.1:8888/v1",
+    "stt_model": "parakeet",
+    "fallback_stt_model": "moss",
+    "fallback_stt_host": "vps",
+    "fallback_stt_url": "http://127.0.0.1:8767/v1",
+    "laptop_stt_fallback": True,
+    "laptop_stt_fallback_model": "audio-cpp/audio.cpp-gguf/Parakeet-TDT-0.6B-v3-GGUF",
     "llm_host": "vps",
     "llm_model": "AtomicChat/LFM3-1.7B-Uncensored-GGUF",
     "llm_fallback_model": "AtomicChat/LFM3-1.7B-Uncensored-GGUF",
@@ -258,6 +268,26 @@ def _unsloth_cfg():
     audio_url = os.environ.get("DRISA_AUDIO_URL", cfg.get("audio_url", "")).strip().rstrip("/")
     homelab_audio_url = os.environ.get("DRISA_HOMELAB_AUDIO_URL", cfg.get("homelab_audio_url", "http://127.0.0.1:8766/v1")).strip().rstrip("/")
     stt_host = os.environ.get("DRISA_STT_HOST", cfg.get("stt_host", "pc")).strip().lower()
+    fallback_stt_host = os.environ.get(
+        "DRISA_STT_FALLBACK_HOST", cfg.get("fallback_stt_host", "pc")
+    ).strip().lower()
+    configured_fallback_url = os.environ.get("DRISA_STT_FALLBACK_URL", "").strip()
+    if not configured_fallback_url:
+        configured_fallback_url = str(cfg.get("fallback_stt_url", "")).strip()
+    if not configured_fallback_url:
+        configured_fallback_url = (
+            audio_url if fallback_stt_host == "vps"
+            else homelab_audio_url if fallback_stt_host == "homelab"
+            else local_url
+        )
+    fallback_stt_url = configured_fallback_url.rstrip("/")
+    laptop_stt_fallback_raw = os.environ.get(
+        "DRISA_STT_LAPTOP_FALLBACK", cfg.get("laptop_stt_fallback", True)
+    )
+    laptop_stt_fallback = (
+        laptop_stt_fallback_raw if isinstance(laptop_stt_fallback_raw, bool)
+        else str(laptop_stt_fallback_raw).strip().lower() in ("1", "true", "yes", "on")
+    )
     tts_host = os.environ.get("DRISA_TTS_HOST", cfg.get("tts_host", "pc")).strip().lower()
     stt_url = os.environ.get("DRISA_STT_URL", cfg.get("stt_url", "")).strip().rstrip("/")
     if not stt_url:
@@ -265,10 +295,18 @@ def _unsloth_cfg():
     tts_url = os.environ.get("DRISA_TTS_URL", cfg.get("tts_url", "")).strip().rstrip("/")
     if not tts_url:
         tts_url = audio_url if tts_host in ("homelab", "vps") else local_url
+    tts_fallback_url = os.environ.get("DRISA_TTS_FALLBACK_URL", cfg.get("tts_fallback_url", "")).strip().rstrip("/")
+    if not tts_fallback_url:
+        tts_fallback_url = local_url
+    tts_fallback_host = os.environ.get("DRISA_TTS_FALLBACK_HOST", cfg.get("tts_fallback_host", "")).strip().lower()
+    if tts_fallback_host not in ("pc", "homelab", "vps"):
+        tts_fallback_host = next((host for host, url in (
+            ("vps", audio_url), ("homelab", homelab_audio_url), ("pc", local_url),
+        ) if url and tts_fallback_url == url.rstrip("/")), "pc")
 
-    def model_id(value, default, endpoint):
+    def model_id(value, default, host):
         selected = str(value or default).strip()
-        return _normalize_audio_model(selected, default) if audio_url and endpoint == audio_url else selected
+        return _normalize_audio_model(selected, default) if host in ("vps", "homelab") else selected
 
     return {
         "base_url": local_url,
@@ -280,8 +318,19 @@ def _unsloth_cfg():
         "tts_url": tts_url,
         "stt_host": stt_host,
         "tts_host": tts_host,
-        "fallback_stt_host": os.environ.get("DRISA_STT_FALLBACK_HOST", cfg.get("fallback_stt_host", "pc")).strip().lower(),
-        "fallback_stt_url": os.environ.get("DRISA_STT_FALLBACK_URL", cfg.get("fallback_stt_url", local_url)).strip().rstrip("/"),
+        "tts_fallback_url": tts_fallback_url,
+        "tts_fallback_host": tts_fallback_host,
+        "fallback_stt_host": fallback_stt_host,
+        "fallback_stt_url": fallback_stt_url,
+        "laptop_stt_fallback": laptop_stt_fallback,
+        "laptop_stt_fallback_model": os.environ.get(
+            "DRISA_STT_LOCAL_FALLBACK_MODEL",
+            os.environ.get(
+                "DRISA_STT_LAPTOP_FALLBACK_MODEL",
+                cfg.get("laptop_stt_fallback_model", "audio-cpp/audio.cpp-gguf/Parakeet-TDT-0.6B-v3-GGUF"),
+            ),
+        ).strip(),
+        "laptop_stt_fallback_url": local_url,
         "llm_fallback_model": os.environ.get("DRISA_LLM_FALLBACK_MODEL", cfg.get("llm_fallback_model", "AtomicChat/LFM3-1.7B-Uncensored-GGUF")),
         "tts_fallback_model": os.environ.get("DRISA_TTS_FALLBACK_MODEL", cfg.get("tts_fallback_model", "audio-cpp/audio.cpp-gguf/Kokoro-82M-GGUF")),
         "stt_key": os.environ.get("DRISA_STT_KEY", cfg.get("stt_key", "")).strip(),
@@ -290,10 +339,10 @@ def _unsloth_cfg():
         "llm_url": llm_url,
         "llm_key": llm_key,
         "llm_fallback_url": os.environ.get("DRISA_LLM_FALLBACK_URL", cfg.get("llm_fallback_url", local_url)).strip().rstrip("/"),
-        "stt_model": model_id(os.environ.get("DRISA_STT_MODEL", cfg.get("stt_model")), "audio-cpp/audio.cpp-gguf/MOSS-Transcribe-Diarize-GGUF", stt_url),
-        "fallback_stt_model": model_id(os.environ.get("DRISA_STT_FALLBACK_MODEL", cfg.get("fallback_stt_model")), "audio-cpp/audio.cpp-gguf/Parakeet-TDT-0.6B-v3-GGUF", stt_url),
+        "stt_model": model_id(os.environ.get("DRISA_STT_MODEL", cfg.get("stt_model")), "parakeet", stt_host),
+        "fallback_stt_model": model_id(os.environ.get("DRISA_STT_FALLBACK_MODEL", cfg.get("fallback_stt_model")), "moss", fallback_stt_host),
         "llm_model": os.environ.get("DRISA_LLM_MODEL", cfg.get("llm_model", "AtomicChat/LFM3-1.7B-Uncensored-GGUF")),
-        "tts_model": model_id(os.environ.get("DRISA_TTS_MODEL", cfg.get("tts_model")), "kokoro", tts_url),
+        "tts_model": model_id(os.environ.get("DRISA_TTS_MODEL", cfg.get("tts_model")), "kokoro", tts_host),
         "tts_voice": os.environ.get("DRISA_TTS_VOICE", cfg.get("tts_voice", "pf_dora")),
     }
 
@@ -639,8 +688,8 @@ def _save_model_selection(host: str, category: str, model_id: str) -> None:
             os.environ["DRISA_TTS_MODEL"] = model_id
             os.environ["DRISA_TTS_URL"] = cfg["tts_url"]
         elif category == "stt" and host == "homelab":
-            previous_model = _normalize_audio_model(cfg.get("stt_model"), "moss")
-            fallback_model = _normalize_audio_model(cfg.get("fallback_stt_model"), "parakeet")
+            previous_model = _normalize_audio_model(cfg.get("stt_model"), "parakeet")
+            fallback_model = _normalize_audio_model(cfg.get("fallback_stt_model"), "moss")
             if model_id != previous_model and fallback_model == model_id:
                 cfg["fallback_stt_model"] = previous_model
                 os.environ["DRISA_STT_FALLBACK_MODEL"] = previous_model
@@ -656,6 +705,12 @@ def _save_model_selection(host: str, category: str, model_id: str) -> None:
             os.environ["DRISA_TTS_MODEL"] = model_id
             os.environ["DRISA_TTS_URL"] = cfg["tts_url"]
         elif category in ("stt", "tts") and host == "vps":
+            if category == "stt":
+                previous_model = _normalize_audio_model(cfg.get("stt_model"), "parakeet")
+                fallback_model = _normalize_audio_model(cfg.get("fallback_stt_model"), "moss")
+                if model_id != previous_model and fallback_model == model_id:
+                    cfg["fallback_stt_model"] = previous_model
+                    os.environ["DRISA_STT_FALLBACK_MODEL"] = previous_model
             cfg[f"{category}_model"] = model_id
             cfg[f"{category}_host"] = "vps"
             cfg[f"{category}_url"] = os.environ.get("DRISA_AUDIO_URL", cfg.get("audio_url", "http://127.0.0.1:8767/v1")).rstrip("/")
@@ -747,6 +802,27 @@ def decode_audio_payload(encoded: object) -> bytes:
     return audio
 
 
+def decode_image_payload(encoded: object, mime: object) -> tuple[bytes, str]:
+    """Decode one small JPEG/PNG/WebP image without writing it to disk."""
+    if not isinstance(encoded, str) or len(encoded) > MAX_IMAGE_BASE64_CHARS:
+        raise ValueError("image payload too large or invalid")
+    normalized = str(mime or "").strip().lower()
+    signatures = {
+        "image/jpeg": lambda data: data.startswith(b"\xff\xd8\xff"),
+        "image/png": lambda data: data.startswith(b"\x89PNG\r\n\x1a\n"),
+        "image/webp": lambda data: len(data) >= 12 and data.startswith(b"RIFF") and data[8:12] == b"WEBP",
+    }
+    if normalized not in signatures:
+        raise ValueError("image type not supported")
+    try:
+        data = base64.b64decode(encoded, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError("image payload is not valid base64") from exc
+    if not data or len(data) > MAX_IMAGE_BYTES or not signatures[normalized](data):
+        raise ValueError("image signature invalid or payload too large")
+    return data, normalized
+
+
 def _auth_headers():
     cfg = _unsloth_cfg()
     headers = {"Content-Type": "application/json"}
@@ -755,18 +831,18 @@ def _auth_headers():
     return headers
 
 
-def _ensure_homelab_model(requests, base_url: str, headers: dict, model_id: str) -> None:
-    """Load a configured homelab audio model before sending inference to it."""
+def _ensure_audio_service_model(requests, base_url: str, headers: dict, model_id: str, host: str) -> None:
+    """Load a configured model before sending inference to the VPS or homelab audio service."""
     package = _HOMELAB_MODEL_PACKAGES.get(model_id)
     if not package:
-        raise ValueError(f"Modelo de áudio do homelab desconhecido: {model_id}")
+        raise ValueError(f"Modelo de áudio de {host} desconhecido: {model_id}")
     response = requests.get(f"{base_url}/models", headers=headers, timeout=(5, 15))
     response.raise_for_status()
     payload = response.json()
     entries = payload.get("data", payload.get("models", []))
     model = next((item for item in entries if isinstance(item, dict) and item.get("id") == model_id), None)
     if not model:
-        raise RuntimeError(f"O modelo {model_id} não está configurado no homelab.")
+        raise RuntimeError(f"O modelo {model_id} não está configurado em {host}.")
     if model.get("loaded") is True:
         return
     load_response = requests.post(
@@ -802,7 +878,7 @@ def unsloth_transcribe(
         is_audio_service = host in ("homelab", "vps")
         with _audio_request(host):
             if is_audio_service:
-                _ensure_homelab_model(requests, base_url, headers, data["model"])
+                _ensure_audio_service_model(requests, base_url, headers, data["model"], host)
             pc_model_id = _pc_audio_cpp_model_id(data["model"]) if host == "pc" else None
             if pc_model_id:
                 data["model"] = pc_model_id
@@ -883,13 +959,89 @@ def log_to_obsidian(device_id: str, user: str, text: str, kind: str = "transcrip
         f.write(f"- **{ts}** `{device_id}` ({kind}): {text}\n")
 
 
-def llm_reply(text: str) -> str:
+def _omni_selected(cfg: dict | None = None) -> bool:
+    cfg = cfg or _unsloth_cfg()
+    return cfg.get("llm_host") == "vps" and str(cfg.get("llm_model", "")).strip() == "lfm3-omni"
+
+
+def transcribe_lfm3_omni(wav_path: Path) -> str:
+    """Transcribe Portuguese speech through the selected VPS Omni model."""
+    import requests
+
+    cfg = _unsloth_cfg()
+    if not _omni_selected(cfg):
+        return ""
+    ensure_vps_llm_model_loaded("lfm3-omni", cfg["llm_key"], models_url=_VPS_MODELS_URL)
+    audio = wav_path.read_bytes()
+    payload = {
+        "model": "lfm3-omni",
+        "messages": [
+            {"role": "system", "content": "Transcreve em português europeu as palavras audíveis. Devolve apenas a transcrição, sem comentários."},
+            {"role": "user", "content": [{
+                "type": "input_audio",
+                "input_audio": {"data": base64.b64encode(audio).decode("ascii")},
+            }]},
+        ],
+        "max_tokens": 512,
+        "temperature": 0,
+        "enable_thinking": False,
+        "reasoning_effort": "none",
+    }
+    response = requests.post(
+        f"{cfg['llm_url'].rstrip('/')}/chat/completions", json=payload,
+        headers={"Authorization": f"Bearer {cfg['llm_key']}"}, timeout=(5, STT_TIMEOUT_SECONDS),
+    )
+    response.raise_for_status()
+    content = response.json()["choices"][0]["message"].get("content", "")
+    if isinstance(content, list):
+        content = " ".join(str(part.get("text", "")) for part in content if isinstance(part, dict))
+    return str(content).strip()[:4000]
+
+
+def tts_lfm3_omni(text: str) -> bytes | None:
+    """Generate Drisa speech with the active VPS LFM3 Omni model."""
+    import requests
+
+    cfg = _unsloth_cfg()
+    if not _omni_selected(cfg):
+        return None
+    ensure_vps_llm_model_loaded("lfm3-omni", cfg["llm_key"], models_url=_VPS_MODELS_URL)
+    response = requests.post(
+        f"{cfg['llm_url'].rstrip('/')}/audio/speech",
+        json={"model": "lfm3-omni", "input": text, "voice": "female", "response_format": "wav"},
+        headers={"Authorization": f"Bearer {cfg['llm_key']}"}, timeout=(5, TTS_TIMEOUT_SECONDS),
+    )
+    response.raise_for_status()
+    audio = response.content
+    if not audio.startswith(b"RIFF") or len(audio) > 6 * 1024 * 1024:
+        raise ValueError("A VPS Omni não devolveu um WAV válido dentro do limite.")
+    return audio
+
+
+def tts_for_selected_model(text: str) -> bytes | None:
+    """Use native Omni speech when selected; otherwise, or on failure, use Kokoro."""
+    try:
+        audio = tts_lfm3_omni(text)
+        if audio:
+            return audio
+    except Exception as exc:
+        print(f"[tts] LFM3 Omni falhou; a usar Kokoro: {type(exc).__name__}")
+    return tts_kokoro(text)
+
+
+def llm_reply(text: str, user_content=None) -> str:
     """Resposta da Drisa via Unsloth chat/completions."""
     try:
         import requests
+        delegated = codex_request(text) if user_content is None else None
+        if delegated is not None:
+            spoken = prepare_spoken_text(delegated)
+            if spoken:
+                store_memory_turn(text, spoken)
+            return spoken
         cfg = _unsloth_cfg()
         owner = os.environ.get("DRISA_OWNER_NAME", cfg.get("assistant_owner", "utilizador")).strip() or "utilizador"
-        system_prompt = f"És a Drisa, assistente pessoal de {owner}. Responde em português de Portugal com uma resposta final, natural e pronta a ser dita em voz alta pelo Kokoro. Limita-te a duas frases curtas e, sempre que possível, a 40 palavras. Não mostres raciocínio, análise, passos internos, etiquetas ou markdown. Se não souberes, dizes."
+        system_prompt = build_system_prompt(owner)
         primary_url, primary_model, primary_key = cfg["llm_url"], cfg["llm_model"], cfg.get("llm_key", "")
         primary_request_timeout = 45 if cfg.get("llm_host") == "vps" else 90
         reply = None
@@ -904,9 +1056,9 @@ def llm_reply(text: str) -> str:
             try:
                 reply = memory_chat(
                     text, system_prompt=system_prompt, base_url=primary_url, key=primary_key,
-                    model=primary_model, max_tokens=64, temperature=0.7,
+                    model=primary_model, max_tokens=256, temperature=0.5,
                     spoken_cleaner=prepare_spoken_text,
-                    request_timeout=primary_request_timeout,
+                    request_timeout=primary_request_timeout, user_content=user_content,
                 )
             except requests.RequestException as e:
                 primary_error = e
@@ -914,13 +1066,14 @@ def llm_reply(text: str) -> str:
             except Exception as e:
                 print(f"[llm] memória PostgreSQL indisponível; vou tentar a API diretamente: {e}")
 
-        def direct_reply(base_url: str, model: str, key: str, timeout_seconds: int = 90) -> str:
+        def direct_reply(base_url: str, model: str, key: str, timeout_seconds: int = 90, content=None) -> str:
             headers = {"Content-Type": "application/json"}
             if key:
                 headers["Authorization"] = f"Bearer {key}"
             payload = {"model": model, "messages": [
-                {"role": "system", "content": system_prompt}, {"role": "user", "content": text}],
-                "max_tokens": 64, "temperature": 0.7, "enable_thinking": False}
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": content if content is not None else text}],
+                "max_tokens": 256, "temperature": 0.5, "enable_thinking": False}
             response = requests.post(f"{base_url}/chat/completions", json=payload, headers=headers, timeout=(5, timeout_seconds))
             response.raise_for_status()
             return prepare_spoken_text(response.json()["choices"][0]["message"]["content"])
@@ -929,11 +1082,11 @@ def llm_reply(text: str) -> str:
             try:
                 if primary_error is not None:
                     raise primary_error
-                reply = direct_reply(primary_url, primary_model, primary_key, primary_request_timeout)
+                reply = direct_reply(primary_url, primary_model, primary_key, primary_request_timeout, user_content)
                 if reply:
                     print("[llm] resposta gerada diretamente pela API principal")
             except Exception as primary_error:
-                if cfg.get("llm_host", "vps") != "vps":
+                if cfg.get("llm_host", "vps") != "vps" or user_content is not None:
                     raise
                 print(f"[llm] VPS indisponível; a tentar fallback no portátil: {primary_error}")
                 fallback_url = cfg.get("llm_fallback_url", cfg.get("base_url", "http://127.0.0.1:8888/v1"))
@@ -943,9 +1096,9 @@ def llm_reply(text: str) -> str:
                     _ensure_pc_llm_fallback_loaded(requests, fallback_model)
                     reply = memory_chat(
                         text, system_prompt=system_prompt, base_url=fallback_url, key=fallback_key,
-                        model=fallback_model, max_tokens=64, temperature=0.7,
+                        model=fallback_model, max_tokens=256, temperature=0.5,
                         spoken_cleaner=prepare_spoken_text,
-                        request_timeout=90,
+                        request_timeout=90, user_content=user_content,
                     )
                 except Exception as e:
                     print(f"[llm] memória no fallback do portátil indisponível: {e}")
@@ -1027,7 +1180,7 @@ def tts_kokoro(text: str) -> bytes | None:
                 headers["Authorization"] = f"Bearer {key}"
             with _audio_request(host):
                 if remote_audio:
-                    _ensure_homelab_model(requests, url, headers, model)
+                    _ensure_audio_service_model(requests, url, headers, model, host)
                 else:
                     _ensure_pc_tts_fallback_loaded(requests, model)
                 response = requests.post(f"{url}/audio/speech", json=payload, headers=headers, timeout=(5, 120))
@@ -1043,8 +1196,13 @@ def tts_kokoro(text: str) -> bytes | None:
         except Exception as primary_error:
             if tts_host != "vps":
                 raise
-            print(f"[tts] VPS falhou; a tentar Kokoro no portátil: {primary_error}")
-            return request_speech(cfg["base_url"], cfg["tts_fallback_model"], "pc")
+            fallback_host = cfg.get("tts_fallback_host", "pc")
+            fallback_url = cfg.get("tts_fallback_url") or cfg["base_url"]
+            fallback_model = cfg["tts_fallback_model"]
+            if fallback_host in ("homelab", "vps"):
+                fallback_model = _normalize_audio_model(fallback_model, "kokoro")
+            print(f"[tts] VPS falhou; a tentar Kokoro em {fallback_host}: {primary_error}")
+            return request_speech(fallback_url, fallback_model, fallback_host)
     except Exception as e:
         print(f"[tts] erro: {e}")
         return None
@@ -1088,25 +1246,53 @@ def transcribe(wav_path: Path) -> str:
     engine = os.environ.get("DRISA_STT_ENGINE", cfg.get("stt_engine", "api")).strip().lower()
     text = ""
     if engine in ("api", "unsloth"):
-        try:
-            text = unsloth_transcribe(
-                wav_path, api_cfg.get("stt_model", "moss"), host=stt_host, base_url=stt_url
+        primary = (stt_host, stt_url, api_cfg.get("stt_model", "moss"))
+        fallback = (
+            api_cfg.get("fallback_stt_host", stt_host),
+            api_cfg.get("fallback_stt_url", stt_url),
+            api_cfg.get("fallback_stt_model", "parakeet"),
+        )
+        attempts = [primary]
+        if fallback != primary:
+            attempts.append(fallback)
+        if stt_host == "vps" and fallback[0] == "vps":
+            homelab_url = api_cfg.get("homelab_audio_url", "").rstrip("/")
+            homelab_candidates = [
+                ("homelab", homelab_url, primary[2]),
+                ("homelab", homelab_url, fallback[2]),
+            ]
+            for candidate in homelab_candidates:
+                if candidate[1] and candidate not in attempts:
+                    attempts.append(candidate)
+        for host, url, model in attempts:
+            try:
+                text = unsloth_transcribe(wav_path, model, host=host, base_url=url)
+            except Exception as exc:
+                print(f"[stt] {host}/{model} falhou ({type(exc).__name__})")
+                text = ""
+            if text:
+                break
+        attempted_hosts = {host for host, _, _ in attempts}
+        if (
+            not text
+            and api_cfg.get("laptop_stt_fallback", True)
+            and "pc" not in attempted_hosts
+            and any(host in ("vps", "homelab") for host in attempted_hosts)
+        ):
+            laptop_model = api_cfg.get(
+                "laptop_stt_fallback_model",
+                "audio-cpp/audio.cpp-gguf/Parakeet-TDT-0.6B-v3-GGUF",
             )
-        except AudioBackendBusyError:
-            if stt_host != "vps":
-                raise
-            print("[stt] VPS ocupada; a tentar o fallback Parakeet no portátil")
-        if not text and stt_host == "vps":
-            text = unsloth_transcribe(
-                wav_path, api_cfg.get("fallback_stt_model", "parakeet"),
-                host=api_cfg.get("fallback_stt_host", "pc"),
-                base_url=api_cfg.get("fallback_stt_url", api_cfg.get("base_url", "")),
-            )
-        elif not text and api_cfg.get("fallback_stt_model", "parakeet") != api_cfg.get("stt_model", "moss"):
-            print(f"[stt] modelo principal sem resultado; a tentar {api_cfg.get('fallback_stt_model', 'parakeet')}")
-            text = unsloth_transcribe(
-                wav_path, api_cfg["fallback_stt_model"], host=stt_host, base_url=stt_url
-            )
+            # Gaming mode defers all local inference until the remote hosts fail.
+            if os.environ.get("DRISA_STT_LOCAL_FALLBACK_MODEL"):
+                laptop_model = os.environ["DRISA_STT_LOCAL_FALLBACK_MODEL"].strip()
+            laptop_url = api_cfg.get("laptop_stt_fallback_url", api_cfg.get("base_url", ""))
+            try:
+                print(f"[stt] servidores remotos sem resposta; a tentar {laptop_model} no portátil")
+                text = unsloth_transcribe(wav_path, laptop_model, host="pc", base_url=laptop_url)
+            except Exception as exc:
+                print(f"[stt] fallback do portátil falhou ({type(exc).__name__})")
+                text = ""
         if not text and cfg.get("fallback_local_stt", False):
             text = whisper_transcribe(wav_path)
     elif engine == "deepgram":
@@ -1224,6 +1410,16 @@ async def handle_client(ws):
             except ValueError:
                 await ws.send(json.dumps({"type": "audio_error", "message": "Áudio inválido ou demasiado grande."}, ensure_ascii=False))
                 continue
+            image = None
+            if msg.get("image_b64") is not None:
+                try:
+                    image = decode_image_payload(msg["image_b64"], msg.get("image_mime"))
+                except ValueError:
+                    await ws.send(json.dumps({"type": "audio_error", "message": "Imagem inválida ou demasiado grande. Usa JPEG, PNG ou WebP até 1 MB."}, ensure_ascii=False))
+                    continue
+                if not _omni_selected():
+                    await ws.send(json.dumps({"type": "audio_error", "message": "Para analisar imagens, seleciona LFM3 Omni na VPS em Modelos da Drisa."}, ensure_ascii=False))
+                    continue
             wav_path = RECORDINGS / f"{ts}_{_recording_device_slug(device_id)}_{secrets.token_hex(4)}.wav"
             await asyncio.to_thread(wav_path.write_bytes, audio)
 
@@ -1235,27 +1431,61 @@ async def handle_client(ws):
                 await report_error("A transcrição não está autorizada para este dispositivo.")
                 continue
 
+            omni_audio = _omni_selected()
+            transcription_message = (
+                "A analisar o áudio no LFM3 Omni…" if omni_audio
+                else "A transcrever com Parakeet; MOSS será usado se necessário."
+            )
             await ws.send(json.dumps({
-                "type": "processing", "stage": "transcription",
-                "message": "A transcrever com MOSS; Parakeet será usado se necessário."
+                "type": "processing", "stage": "transcription", "message": transcription_message
             }, ensure_ascii=False))
             try:
                 # Keep websocket ping/pong responsive and bound each inference stage.
-                text = await asyncio.wait_for(
-                    asyncio.to_thread(transcribe, wav_path), timeout=STT_TIMEOUT_SECONDS
-                )
+                if omni_audio:
+                    try:
+                        text = await asyncio.wait_for(
+                            asyncio.to_thread(transcribe_lfm3_omni, wav_path), timeout=STT_TIMEOUT_SECONDS
+                        )
+                    except asyncio.TimeoutError:
+                        raise
+                    except Exception as exc:
+                        import requests
+                        if isinstance(exc, (requests.exceptions.Timeout, requests.exceptions.ConnectionError)):
+                            raise
+                        print(f"[stt] LFM3 Omni falhou ({type(exc).__name__}); a tentar MOSS/Parakeet")
+                        text = ""
+                    if not text:
+                        await ws.send(json.dumps({
+                            "type": "processing", "stage": "transcription",
+                            "message": "O LFM3 Omni não transcreveu; a tentar Parakeet e MOSS."
+                        }, ensure_ascii=False))
+                        text = await asyncio.wait_for(
+                            asyncio.to_thread(transcribe, wav_path), timeout=STT_TIMEOUT_SECONDS
+                        )
+                else:
+                    text = await asyncio.wait_for(
+                        asyncio.to_thread(transcribe, wav_path), timeout=STT_TIMEOUT_SECONDS
+                    )
             except asyncio.TimeoutError:
                 await report_error("A transcrição demorou demasiado. Tenta novamente daqui a pouco.")
                 continue
             except Exception:
-                await report_error("Não consegui transcrever o áudio. Verifica MOSS e Parakeet.")
+                await report_error("Não consegui transcrever o áudio. Verifica Parakeet e MOSS.")
                 continue
             text = text.strip() if isinstance(text, str) else ""
             if not text:
-                await report_error("MOSS e Parakeet não conseguiram transcrever o áudio.")
+                await report_error("Parakeet e MOSS não conseguiram transcrever o áudio.")
                 continue
 
-            await process_text_turn(ws, device_id, user, text, pol)
+            user_content = None
+            if image:
+                image_bytes, image_mime = image
+                encoded_image = base64.b64encode(image_bytes).decode("ascii")
+                user_content = [
+                    {"type": "text", "text": text + "\n\nAnalisa a imagem anexada e responde ao pedido falado."},
+                    {"type": "image_url", "image_url": {"url": f"data:{image_mime};base64,{encoded_image}"}},
+                ]
+            await process_text_turn(ws, device_id, user, text, pol, user_content=user_content)
         # type "ping" → pong
         if mtype == "ping":
             await ws.send(json.dumps({"type": "pong"}))

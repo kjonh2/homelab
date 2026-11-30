@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="iku_background">#FF0B0B11</color>
+    <color name="iku_surface">#FF12121B</color>
+    <color name="iku_surface_raised">#FF171722</color>
+    <color name="iku_border">#FF242432</color>
+    <color name="iku_text">#FFF4F2FA</color>
+    <color name="iku_muted">#FF9291A4</color>
+    <color name="iku_primary">#FF9C7BFF</color>
+    <color name="iku_primary_strong">#FF7654E8</color>
+    <color name="iku_positive">#FF8CE3CB</color>
+    <color name="iku_attention">#FFE8BE73</color>
+    <dimen name="iku_text_caption">12sp</dimen>
+    <dimen name="iku_text_body">14sp</dimen>
+    <dimen name="iku_text_body_large">16sp</dimen>
+    <dimen name="iku_text_title">20sp</dimen>
+    <dimen name="iku_text_display">24sp</dimen>
+    <dimen name="iku_space_xs">4dp</dimen>
+    <dimen name="iku_space_sm">8dp</dimen>
+    <dimen name="iku_space_md">12dp</dimen>
+    <dimen name="iku_space_lg">16dp</dimen>
+    <dimen name="iku_space_xl">24dp</dimen>
+    <dimen name="iku_space_2xl">32dp</dimen>
+    <dimen name="iku_radius_sm">8dp</dimen>
+    <dimen name="iku_radius_md">12dp</dimen>
+    <dimen name="iku_radius_lg">16dp</dimen>
+    <dimen name="iku_radius_pill">999dp</dimen>
+</resources>

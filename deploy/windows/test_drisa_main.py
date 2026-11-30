@@ -84,6 +84,25 @@ class DrisaFallbackTests(unittest.TestCase):
 
         self.assertEqual(response, "Os três serviços estão ligados.")
 
+    def test_explicit_codex_request_persists_reply_for_memory_and_world_bridge(self):
+        utterance = "Codex, lê o estado do repositório."
+        raw_answer = "O repositório contém o módulo da gateway."
+        spoken_answer = "O repositório contém o módulo da gateway."
+        assistant = object.__new__(DrisaAssistant)
+        with tempfile.TemporaryDirectory() as temp_dir, \
+                patch("drisa_main.codex_request", return_value=raw_answer) as delegate, \
+                patch("drisa_main.prepare_spoken_text", return_value=spoken_answer), \
+                patch("drisa_main.store_memory_turn") as store_turn, \
+                patch("drisa_main.DRISA_HOME", Path(temp_dir)):
+            reply = assistant.process_command(utterance, "pt")
+            bridge_reply = (Path(temp_dir) / "drisa_response.tmp").read_text(encoding="utf-8")
+
+        self.assertEqual(reply, spoken_answer)
+        self.assertEqual(bridge_reply, spoken_answer)
+        delegate.assert_called_once_with(utterance)
+        store_turn.assert_called_once_with(utterance, spoken_answer)
+        self.assertFalse(assistant._gemini_processing)
+
     def test_unavailable_llm_fallback_does_not_repeat_utterance(self):
         utterance = "Qual é o estado dos meus serviços agora?"
         assistant = object.__new__(DrisaAssistant)
@@ -94,7 +113,7 @@ class DrisaFallbackTests(unittest.TestCase):
 
         self.assertEqual(
             response,
-            "Desculpa, não consegui preparar uma resposta agora. Podes tentar outra vez?",
+            "Não consegui responder agora. Podes repetir ou reformular?",
         )
         self.assertNotIn(utterance.casefold(), response.casefold())
 

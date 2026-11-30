@@ -102,10 +102,10 @@ class SpeechProcessor:
                 logger.warning(f"Deepgram failed ({e}), fallback local")
         elif engine == "api":
             primary_model = os.environ.get(
-                "DRISA_STT_MODEL", "audio-cpp/audio.cpp-gguf/MOSS-Transcribe-Diarize-GGUF"
+                "DRISA_STT_MODEL", "audio-cpp/audio.cpp-gguf/Parakeet-TDT-0.6B-v3-GGUF"
             ).strip()
             fallback_model = os.environ.get(
-                "DRISA_STT_FALLBACK_MODEL", "audio-cpp/audio.cpp-gguf/Parakeet-TDT-0.6B-v3-GGUF"
+                "DRISA_STT_FALLBACK_MODEL", "audio-cpp/audio.cpp-gguf/MOSS-Transcribe-Diarize-GGUF"
             ).strip()
             primary_host = os.environ.get("DRISA_STT_HOST", "pc").strip().lower()
             primary_url = os.environ.get("DRISA_STT_URL", "").strip() or os.environ.get(
@@ -131,8 +131,39 @@ class SpeechProcessor:
                     logger.warning("STT fallback %s sem texto", fallback_model)
                 except Exception as e:
                     logger.warning("STT fallback %s falhou (%s)", fallback_model, e)
+            if primary_host == "vps" and fallback_host == "vps":
+                homelab_url = os.environ.get("DRISA_HOMELAB_AUDIO_URL", "").strip()
+                if homelab_url:
+                    for remote_fallback_model in dict.fromkeys((primary_model, fallback_model)):
+                        try:
+                            logger.info("VPS sem resposta; a tentar STT %s no homelab", remote_fallback_model)
+                            result = self._transcribe_api(
+                                audio_data, language, remote_fallback_model, "homelab", homelab_url
+                            )
+                            if result.get("text"):
+                                return result
+                            logger.warning("STT homelab %s sem texto", remote_fallback_model)
+                        except Exception as e:
+                            logger.warning("STT homelab %s falhou (%s)", remote_fallback_model, e)
+                if os.environ.get("DRISA_STT_LOCAL_FALLBACK_MODEL") and os.environ.get(
+                    "DRISA_STT_LAPTOP_FALLBACK", "true"
+                ).strip().lower() not in ("0", "false", "no", "off"):
+                    try:
+                        local_url = os.environ.get("DRISA_UNSLOTH_URL", "http://127.0.0.1:8888/v1")
+                        local_fallback_model = os.environ["DRISA_STT_LOCAL_FALLBACK_MODEL"].strip()
+                        logger.info("VPS e homelab sem resposta; a tentar STT %s no portátil", local_fallback_model)
+                        result = self._transcribe_api(
+                            audio_data, language, local_fallback_model, "pc", local_url
+                        )
+                        if result.get("text"):
+                            return result
+                    except Exception as e:
+                        logger.warning("STT local do portátil falhou (%s)", e)
         fallback = os.environ.get("DRISA_STT_FALLBACK", "").strip().lower()
-        if fallback in ("1", "true", "yes", "local", "whisper"):
+        laptop_fallback_allowed = os.environ.get("DRISA_STT_LAPTOP_FALLBACK", "true").strip().lower() not in (
+            "0", "false", "no", "off"
+        )
+        if laptop_fallback_allowed and fallback in ("1", "true", "yes", "local", "whisper"):
             return self._transcribe_local(audio_data, language)
         return {"text": "", "confidence": 0.0, "success": False, "error": f"{engine} stt failed"}
 
@@ -149,7 +180,7 @@ class SpeechProcessor:
         if not key:
             key = os.environ.get("DRISA_UNSLOTH_KEY", "").strip()
         model = model or os.environ.get(
-            "DRISA_STT_MODEL", "audio-cpp/audio.cpp-gguf/MOSS-Transcribe-Diarize-GGUF"
+            "DRISA_STT_MODEL", "audio-cpp/audio.cpp-gguf/Parakeet-TDT-0.6B-v3-GGUF"
         )
         stt_host = (host or os.environ.get("DRISA_STT_HOST", "pc")).strip().lower()
         model = _normalize_api_model_id(model, stt_host)

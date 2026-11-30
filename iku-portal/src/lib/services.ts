@@ -7,34 +7,33 @@ export type MonitoredService = {
   url: string;
   probeUrl: string;
   label: string;
+  icon: "cloud" | "boxes" | "cpu";
 };
 
-const services: MonitoredService[] = [
-  {
-    id: "nextcloud",
-    name: "Nextcloud",
-    description: "Ficheiros e espaço pessoal",
-    url: "https://vps-4e5174e4.tail2931da.ts.net:8444/",
-    probeUrl: process.env.NEXTCLOUD_HEALTH_URL ?? "http://nextcloud.iku.svc.cluster.local/status.php",
-    label: "Abrir ficheiros",
-  },
-  {
-    id: "n8n",
-    name: "n8n",
-    description: "Workflows e automações",
-    url: "https://vps-4e5174e4.tail2931da.ts.net:8443/",
-    probeUrl: process.env.N8N_HEALTH_URL ?? "http://n8n.iku.svc.cluster.local:5678/healthz",
-    label: "Abrir automações",
-  },
-  {
-    id: "lfm3",
-    name: "Modelos LFM3",
-    description: "Inferência de texto e áudio na VPS",
-    url: "https://vps-4e5174e4.tail2931da.ts.net:8445/",
-    probeUrl: process.env.LFM3_HEALTH_URL ?? "http://lfm3-api.iku.svc.cluster.local:8080/health",
-    label: "Abrir API de modelos",
-  },
-];
+import serviceCatalog from "@/data/services.json";
+
+const publicHost = process.env.IKU_PRIVATE_SERVICE_HOST ?? "vps-4e5174e4.tail2931da.ts.net";
+const probeUrls: Record<MonitoredService["id"], string> = {
+  nextcloud: process.env.NEXTCLOUD_HEALTH_URL ?? "http://nextcloud.iku.svc.cluster.local/status.php",
+  n8n: process.env.N8N_HEALTH_URL ?? "http://n8n.iku.svc.cluster.local:5678/healthz",
+  lfm3: process.env.LFM3_HEALTH_URL ?? "http://lfm3-api.iku.svc.cluster.local:8080/health",
+};
+
+const services: MonitoredService[] = serviceCatalog.services
+  .filter((service) => service.portalVisible)
+  .map((service) => {
+    if (!(service.id in probeUrls)) throw new Error(`Missing server health probe for ${service.id}`);
+    const id = service.id as MonitoredService["id"];
+    return {
+      id,
+      name: service.name,
+      description: service.description,
+      url: `https://${publicHost}:${service.port}/`,
+      probeUrl: probeUrls[id],
+      label: service.actionLabel,
+      icon: service.icon as MonitoredService["icon"],
+    };
+  });
 
 export async function getServiceStatus() {
   return Promise.all(services.map(async (service) => {

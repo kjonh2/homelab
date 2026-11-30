@@ -3,6 +3,19 @@ plugins {
     alias(libs.plugins.google.gms.google.services)
 }
 
+val ikuRepoDir = rootProject.projectDir.parentFile
+val generateIkuDesignTokens = tasks.register<Exec>("generateIkuDesignTokens") {
+    val generator = ikuRepoDir.resolve("iku-portal/scripts/generate-design-tokens.mjs")
+    inputs.file(ikuRepoDir.resolve("iku-portal/src/data/design-tokens.json"))
+    outputs.files(
+        ikuRepoDir.resolve("iku-portal/src/app/design-tokens.generated.css"),
+        project.file("src/main/res/values/iku_design_tokens.generated.xml")
+    )
+    workingDir(ikuRepoDir)
+    commandLine("node", generator.absolutePath)
+}
+tasks.named("preBuild").configure { dependsOn(generateIkuDesignTokens) }
+
 android {
     namespace = "com.iknowu.app"
     compileSdk = 37
@@ -74,6 +87,9 @@ android {
         viewBinding = true
         buildConfig = true
     }
+    sourceSets.getByName("main").assets.directories.add(
+        rootProject.projectDir.parentFile.resolve("iku-portal/src/data").absolutePath
+    )
     dependenciesInfo {
         includeInApk = true
         includeInBundle = true

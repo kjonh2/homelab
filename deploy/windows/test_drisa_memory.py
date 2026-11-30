@@ -7,6 +7,26 @@ import drisa_memory
 class DrisaMemorySummaryTests(unittest.TestCase):
     @patch.object(drisa_memory.requests, "get")
     @patch.object(drisa_memory.requests, "post")
+    def test_multimodal_image_reserves_context_not_counted_by_text_tokenizer(self, post, get):
+        rendered = Mock()
+        rendered.json.return_value = {"prompt": "rendered"}
+        tokenized = Mock()
+        tokenized.json.return_value = {"tokens": [1, 2, 3, 4, 5]}
+        post.side_effect = [rendered, tokenized]
+        props = Mock()
+        props.json.return_value = {"n_ctx": 4096}
+        get.return_value = props
+        messages = [{"role": "user", "content": [
+            {"type": "text", "text": "O que está na imagem?"},
+            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,..."}},
+        ]}]
+
+        tokens, context = drisa_memory._render_and_count("https://vps/v1", "key", "lfm3-omni", messages)
+
+        self.assertEqual((tokens, context), (5 + drisa_memory.IMAGE_CONTEXT_TOKEN_RESERVE, 4096))
+
+    @patch.object(drisa_memory.requests, "get")
+    @patch.object(drisa_memory.requests, "post")
     def test_unsloth_template_fallback_counts_exact_model_tokens(self, post, get):
         apply_template = Mock()
         apply_template.raise_for_status.side_effect = drisa_memory.requests.HTTPError(
@@ -93,6 +113,32 @@ class DrisaMemorySummaryTests(unittest.TestCase):
         self.assertEqual(compacted[-1], messages[-1])
         self.assertEqual(post.call_args.kwargs["timeout"], 17)
 
+    @patch.object(drisa_memory, "_render_and_count")
+    @patch.object(drisa_memory.requests, "post")
+    def test_large_history_uses_bounded_tokenizer_calls(self, post, render):
+        render.side_effect = lambda _url, _key, _model, messages: (20 * len(messages), 4096)
+        response = Mock()
+        response.json.return_value = {"choices": [{"message": {"content": "Resumo consolidado."}}]}
+        post.return_value = response
+        messages = [{"role": "system", "content": "system"}]
+        for turn in range(120):
+            messages.extend([
+                {"role": "user", "content": f"pergunta {turn}"},
+                {"role": "assistant", "content": f"resposta {turn}"},
+            ])
+        messages.append({"role": "user", "content": "pedido atual"})
+
+        compacted, summary, changed, summarized_count = drisa_memory._summarize(
+            messages, "http://llm/v1", "", "model", 4096, request_timeout=17
+        )
+
+        self.assertTrue(changed)
+        self.assertEqual(summary, "Resumo consolidado.")
+        self.assertEqual(compacted[-1], messages[-1])
+        self.assertGreater(summarized_count, 0)
+        self.assertLess(render.call_count, 80)
+        self.assertEqual(post.call_args.kwargs["json"]["max_tokens"], 256)
+
     @patch.object(drisa_memory, "_ensure_schema")
     @patch.object(drisa_memory, "_render_and_count", return_value=(10, 4096))
     @patch.object(drisa_memory, "_connect")
@@ -120,6 +166,60 @@ class DrisaMemorySummaryTests(unittest.TestCase):
         self.assertIs(post.call_args.kwargs["json"]["enable_thinking"], False)
         conn.rollback.assert_called_once()
         conn.close.assert_called_once()
+
+    @patch.object(drisa_memory, "_ensure_schema")
+    @patch.object(drisa_memory, "_summarize", return_value=(
+        [{"role": "system", "content": "sistema"},
+         {"role": "system", "name": "drisa_memory_summary", "content": "Resumo novo."},
+         {"role": "user", "content": "Olá"}],
+        "Resumo novo.", True, 2,
+    ))
+    @patch.object(drisa_memory, "_render_and_count", side_effect=[(3000, 4096), (500, 4096)])
+    @patch.object(drisa_memory, "_connect")
+    @patch.object(drisa_memory, "_settings")
+    @patch.object(drisa_memory.requests, "post", side_effect=drisa_memory.requests.Timeout)
+    def test_compaction_is_committed_before_answer_generation_can_fail(
+        self, post, settings, connect, _render, summarize, _schema
+    ):
+        events = []
+        conn = Mock()
+        cipher = Mock()
+        cipher.decrypt.side_effect = lambda value: {
+            b"old-summary": b"Resumo anterior.",
+            b"user-cipher": b"Pedido antigo.",
+            b"assistant-cipher": b"Resposta antiga.",
+        }[value]
+        cipher.encrypt.side_effect = lambda value: b"encrypted-new-summary"
+
+        def execute(query, *_args):
+            if "SELECT summary_ciphertext" in query:
+                return Mock(fetchone=Mock(return_value=(b"old-summary", 0)))
+            if "SELECT id, role, content_ciphertext" in query:
+                return Mock(fetchall=Mock(return_value=[
+                    (1, "user", b"user-cipher"),
+                    (2, "assistant", b"assistant-cipher"),
+                ]))
+            if query.startswith("UPDATE drisa_conversations"):
+                events.append("summary_update")
+            return Mock()
+
+        conn.execute.side_effect = execute
+        conn.commit.side_effect = lambda: events.append("commit")
+        connect.return_value = conn
+        settings.return_value = ({}, cipher)
+        post.side_effect = lambda *args, **kwargs: (events.append("generation"), (_ for _ in ()).throw(drisa_memory.requests.Timeout()))[1]
+
+        with self.assertRaises(drisa_memory.requests.Timeout):
+            drisa_memory.chat(
+                "Olá", system_prompt="sistema", base_url="http://vps/v1", key="", model="lfm",
+                max_tokens=64, temperature=0.2,
+            )
+
+        self.assertEqual(events, ["commit", "summary_update", "commit", "generation"])
+        self.assertEqual(conn.commit.call_count, 2)
+        self.assertEqual(conn.rollback.call_count, 1)
+        self.assertEqual(conn.close.call_count, 1)
+        summarize.assert_called_once()
 
     @patch.object(drisa_memory, "_ensure_schema")
     @patch.object(

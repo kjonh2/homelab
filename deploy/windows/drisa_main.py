@@ -25,6 +25,9 @@ from typing import Optional, Dict, Any
 # Add current directory to path for imports
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from drisa_speech_text import is_utterance_echo, prepare_spoken_text
+from drisa_prompt import system_prompt as build_system_prompt
+from drisa_tools import codex_request
+from drisa_memory import store_turn as store_memory_turn
 from drisa_model_loader import VPS_MODELS_URL, ensure_vps_llm_model_loaded
 from drisa_gateway_client import publish_completed_turn
 from drisa_log_rotation import create_rotating_file_handler
@@ -688,6 +691,18 @@ class DrisaAssistant:
         self._gemini_processing = True
 
         try:
+            delegated = codex_request(text)
+            if delegated is not None:
+                response = prepare_spoken_text(delegated)
+                if response:
+                    store_memory_turn(text, response)
+                    try:
+                        (DRISA_HOME / "drisa_response.tmp").write_text(response, encoding="utf-8")
+                    except OSError as e:
+                        logger.warning("Could not publish Codex reply to world bridge (%s)", type(e).__name__)
+                self._gemini_processing = False
+                return response
+
             import subprocess
             import shutil
 
@@ -719,7 +734,7 @@ class DrisaAssistant:
                 fallback_model = os.environ.get(
                     "DRISA_LLM_FALLBACK_MODEL", llm_cfg.get("fallback_model", "AtomicChat/LFM3-1.7B-Uncensored-GGUF")
                 )
-                max_tokens = int(os.environ.get("DRISA_LLM_MAX_TOKENS", llm_cfg.get("max_tokens", 64)))
+                max_tokens = int(os.environ.get("DRISA_LLM_MAX_TOKENS", llm_cfg.get("max_tokens", 256)))
                 temperature = float(os.environ.get("DRISA_LLM_TEMPERATURE", llm_cfg.get("temperature", 0.7)))
                 local_url = os.environ.get(
                     "DRISA_UNSLOTH_URL", llm_cfg.get("base_url", "http://127.0.0.1:8888/v1")
@@ -743,16 +758,8 @@ class DrisaAssistant:
                     if selected_host == "vps"
                     else [("PC", local_url, local_key, model), ("VPS", vps_url, vps_key, model)]
                 )
-                system_prompt = (
-                    "Tu és a Drisa, uma assistente de voz amigável e entusiasta. "
-                    "O teu nome é Drisa (diminutivo de Adriana). "
-                    "Falas com o Kiko, o teu utilizador. "
-                    "Responde de forma natural, direta e em português de Portugal. "
-                    "Dá apenas a resposta final, natural e pronta para ser dita em voz alta pelo Kokoro. "
-                    "Limita-te a duas frases curtas e, sempre que possível, a 40 palavras. "
-                    "Não mostres raciocínio, análise, passos internos, etiquetas ou markdown. "
-                    "Não uses emojis. Se não souberes, dizes."
-                )
+                owner = os.environ.get("DRISA_OWNER_NAME", "Kiko").strip() or "Kiko"
+                system_prompt = build_system_prompt(owner)
                 from drisa_memory import chat as memory_chat
                 seen_urls = set()
                 for provider_name, base_url, key, provider_model in providers:
@@ -848,16 +855,8 @@ class DrisaAssistant:
                 return self._simple_response(text, language)
 
             # Build prompt
-            prompt = (
-                "Tu és a Drisa, uma assistente de voz amigável e entusiasta. "
-                "O teu nome é Drisa (diminutivo de Adriana). "
-                "Falas com o Kiko, o teu utilizador. "
-                "Responde de forma natural, direta e em português de Portugal. "
-                "Mantém as respostas curtas e conversacionais (máximo 2-3 frases). "
-                "Nunca uses markdown ou formatação especial. "
-                "Responde apenas com texto simples.\n\n"
-                f"Kiko disse: {text}"
-            )
+            owner = os.environ.get("DRISA_OWNER_NAME", "Kiko").strip() or "Kiko"
+            prompt = build_system_prompt(owner) + f"\n\nO Kiko disse: {text}"
 
             # Call Gemini CLI
             result = subprocess.run(
@@ -904,20 +903,20 @@ class DrisaAssistant:
         text_lower = text.lower().strip()
 
         if re.search(r"\b(?:oi|olá|hello|hi)\b", text_lower):
-            resp = "Oi Kiko! Tudo bem? Como posso ajudar você hoje?"
+            resp = "Olá, Kiko! Estou a ouvir. Em que posso ajudar?"
         elif any(thanks in text_lower for thanks in ["obrigado", "obrigada", "thanks", "thank you"]):
             resp = "De nada, Kiko! Fico feliz em ajudar."
         elif any(bye in text_lower for bye in ["tchau", "adeus", "bye", "goodbye"]):
             resp = "Tchau Kiko! Até a próxima!"
         elif "como você está" in text_lower or "how are you" in text_lower:
-            resp = "Estou ótima, Kiko! Pronto para ajudar você com o que precisar."
+            resp = "Estou bem, Kiko. O que precisas?"
         elif "que horas são" in text_lower or "what time is it" in text_lower:
             import datetime
             now = datetime.datetime.now()
             time_str = now.strftime("%H:%M")
             resp = f"São {time_str}, Kiko."
         else:
-            resp = "Desculpa, não consegui preparar uma resposta agora. Podes tentar outra vez?"
+            resp = "Não consegui responder agora. Podes repetir ou reformular?"
 
         # Write fallback response to bridge too
         try:
