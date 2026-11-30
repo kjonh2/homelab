@@ -2,6 +2,10 @@
 
 Last verified: 2026-11-30. This runbook separates live redundancy from backup-based recovery.
 
+### Multi-Google sign-in for the administrator — 2026-11-30
+
+Deployed Iku Auth `0.2.3` and portal `0.1.14` to K3s. Both rollouts completed successfully; Auth and portal are each one replica Ready. The authenticated **Admin → Contas Iku** page now lists Google identities already attached to the current administrator and exposes a Google picker to link more verified identities without requiring matching email addresses. The Auth API limits this action to the current MFA-enabled administrator, verifies the Firebase ID token and `google.com` provider, and refuses an identity already linked to another Iku user. The current page was reloaded and showed the new panel; the additional Google identity selection and subsequent sign-in still need the administrator's explicit confirmation and final interactive check. No account email, password, or MFA setting was changed.
+
 ## Current layout
 
 - K3s v1.37.2 has one VPS control-plane node and one tainted Linux homelab worker. Both are Ready.

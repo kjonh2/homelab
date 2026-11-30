@@ -154,6 +154,10 @@ class FirebaseExchangeInput(StrictModel):
     device_name: str = Field(default="Iku Android", max_length=100)
 
 
+class AdminFirebaseIdentityLinkInput(StrictModel):
+    id_token: str = Field(min_length=100, max_length=8192)
+
+
 def utc_now() -> int:
     return int(time.time())
 
@@ -1483,6 +1487,64 @@ def admin_list_oidc_subjects(request: Request) -> dict[str, Any]:
              "created_at": iso_time(row["created_at"]), "updated_at": iso_time(row["updated_at"])}
             for row in rows
         ]}
+    finally:
+        db.close()
+
+
+@app.get("/v1/auth/admin/firebase-identities")
+def admin_list_firebase_identities(request: Request) -> dict[str, Any]:
+    db = connect()
+    try:
+        current = require_admin_session(db, request)
+        rows = db.execute(
+            "SELECT email,created_at,last_used_at FROM firebase_identities WHERE user_id=? ORDER BY created_at,email",
+            (current["user_id"],),
+        ).fetchall()
+        return {"identities": [
+            {"email": row["email"], "created_at": iso_time(row["created_at"]),
+             "last_used_at": iso_time(row["last_used_at"])}
+            for row in rows
+        ]}
+    finally:
+        db.close()
+
+
+@app.post("/v1/auth/admin/firebase-identities/link")
+def admin_link_firebase_identity(body: AdminFirebaseIdentityLinkInput, request: Request) -> dict[str, Any]:
+    verify_origin(request, required=True)
+    claims = verify_firebase_id_token(body.id_token)
+    firebase = claims.get("firebase")
+    if not isinstance(firebase, dict) or firebase.get("sign_in_provider") != "google.com":
+        raise HTTPException(status_code=400, detail="google_identity_required")
+    firebase_uid = claims["sub"]
+    email = claims["email"]
+    db = connect()
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        current = require_admin_session(db, request)
+        existing = db.execute(
+            "SELECT user_id FROM firebase_identities WHERE firebase_uid=?", (firebase_uid,)
+        ).fetchone()
+        if existing and existing["user_id"] != current["user_id"]:
+            raise HTTPException(status_code=409, detail="google_identity_in_use")
+        now = utc_now()
+        if existing:
+            db.execute(
+                "UPDATE firebase_identities SET email=?,last_used_at=? WHERE firebase_uid=?",
+                (email, now, firebase_uid),
+            )
+        else:
+            db.execute(
+                "INSERT INTO firebase_identities(firebase_uid,user_id,email,created_at,last_used_at) VALUES(?,?,?,?,?)",
+                (firebase_uid, current["user_id"], email, now, now),
+            )
+        audit(db, current["user_id"], "auth.firebase.identity.link", "success", "web", request_ip(request))
+        db.commit()
+        return {"linked": True, "email": email}
+    except Exception:
+        if db.in_transaction:
+            db.rollback()
+        raise
     finally:
         db.close()
 

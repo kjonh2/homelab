@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Copy, Link2, RefreshCw, UserPlus, UserRoundX, UserRoundCheck, X } from "lucide-react";
+import { GoogleLoginButton, type GoogleLoginConfig } from "./google-login-button";
 import styles from "./admin-user-manager.module.css";
 
 type AdminUser = {
@@ -25,6 +26,7 @@ type AdminInvite = {
 };
 
 type OidcSubjectMapping = { user_id: string; subject: string };
+type FirebaseIdentity = { email: string; created_at: string; last_used_at: string };
 
 function dateLabel(value: string): string {
   const date = new Date(value);
@@ -37,6 +39,7 @@ export function AdminUserManager({ currentUserId }: Readonly<{ currentUserId: st
   const [invites, setInvites] = useState<AdminInvite[]>([]);
   const [oidcSubjects, setOidcSubjects] = useState<Record<string, string>>({});
   const [oidcSubjectDrafts, setOidcSubjectDrafts] = useState<Record<string, string>>({});
+  const [firebaseIdentities, setFirebaseIdentities] = useState<FirebaseIdentity[]>([]);
   const [email, setEmail] = useState("");
   const [inviteToken, setInviteToken] = useState("");
   const [copied, setCopied] = useState(false);
@@ -48,23 +51,26 @@ export function AdminUserManager({ currentUserId }: Readonly<{ currentUserId: st
   const reload = useCallback(async () => {
     setError("");
     try {
-      const [response, mappingResponse] = await Promise.all([
+      const [response, mappingResponse, identityResponse] = await Promise.all([
         fetch("/api/auth/admin/users", { credentials: "same-origin", cache: "no-store" }),
         fetch("/api/auth/admin/oidc-subjects", { credentials: "same-origin", cache: "no-store" }),
+        fetch("/api/auth/admin/firebase-identities", { credentials: "same-origin", cache: "no-store" }),
       ]);
       if (response.status === 401) {
         router.replace("/login");
         return;
       }
       if (response.status === 403) throw new Error("Esta conta não tem permissões de administração.");
-      if (!response.ok || !mappingResponse.ok) throw new Error("Não foi possível carregar as contas e os vínculos de acesso.");
+      if (!response.ok || !mappingResponse.ok || !identityResponse.ok) throw new Error("Não foi possível carregar as contas e os vínculos de acesso.");
       const payload = await response.json() as { users?: AdminUser[]; invites?: AdminInvite[] };
       const mappingPayload = await mappingResponse.json() as { mappings?: OidcSubjectMapping[] };
+      const identityPayload = await identityResponse.json() as { identities?: FirebaseIdentity[] };
       const mappings = Object.fromEntries((mappingPayload.mappings ?? []).map((mapping) => [mapping.user_id, mapping.subject]));
       setUsers(Array.isArray(payload.users) ? payload.users : []);
       setInvites(Array.isArray(payload.invites) ? payload.invites : []);
       setOidcSubjects(mappings);
       setOidcSubjectDrafts(mappings);
+      setFirebaseIdentities(Array.isArray(identityPayload.identities) ? identityPayload.identities : []);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível carregar as contas.");
       setUsers([]);
@@ -180,6 +186,48 @@ export function AdminUserManager({ currentUserId }: Readonly<{ currentUserId: st
     }
   }
 
+  async function linkGoogleIdentity(googleCredential: string, config: GoogleLoginConfig) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const firebaseResponse = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=${encodeURIComponent(config.apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({
+            postBody: new URLSearchParams({ id_token: googleCredential, providerId: "google.com" }).toString(),
+            requestUri: window.location.origin,
+            returnSecureToken: true,
+            returnIdpCredential: true,
+            autoCreate: false,
+          }),
+        },
+      );
+      const firebasePayload = await firebaseResponse.json().catch(() => ({})) as Record<string, unknown>;
+      const idToken = String(firebasePayload.idToken ?? "");
+      if (!firebaseResponse.ok || !idToken) throw new Error("Não foi possível validar esta conta Google no Firebase.");
+
+      const response = await fetch("/api/auth/admin/firebase-identities/link", {
+        method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id_token: idToken }),
+      });
+      if (response.status === 401) { router.replace("/login"); return; }
+      const payload = await response.json().catch(() => ({})) as { detail?: string; email?: string };
+      if (response.status === 409) throw new Error("Esta conta Google já está ligada a outra conta Iku.");
+      if (!response.ok) throw new Error("Não foi possível ligar esta conta Google à tua conta Iku.");
+      setNotice(`Conta Google ${payload.email ?? ""} ligada à tua conta Iku.`.trim());
+      await reload();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Não foi possível ligar esta conta Google.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className={styles.manager} aria-labelledby="admin-users-heading">
       <div className="page-heading"><div><span className="eyebrow muted-eyebrow">ACESSO RESTRITO · ADMIN</span><h2 id="admin-users-heading">Contas Iku</h2><p>Convida pessoas sem registo público e revoga acessos quando necessário.</p></div></div>
@@ -199,6 +247,17 @@ export function AdminUserManager({ currentUserId }: Readonly<{ currentUserId: st
         <label className={styles.field}>Email da pessoa<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} maxLength={254} required autoComplete="email" placeholder="nome@exemplo.pt" /></label>
         <button className="button button-primary" type="submit" disabled={busy || !email.trim()}><UserPlus size={15} />{busy ? "A criar convite…" : "Criar convite"}</button>
       </form>
+
+      <section className={styles.panel} aria-labelledby="google-identities-heading">
+        <h3 id="google-identities-heading"><Link2 size={16} /> Contas Google da tua conta Iku</h3>
+        <p>Liga aqui cada conta Google que queres usar para entrar. Podes associar várias; cada uma tem de ser confirmada no seletor Google. A sessão de administrador e o 2FA continuam obrigatórios.</p>
+        {firebaseIdentities.length > 0 ? (
+          <ul className={styles.identityList}>
+            {firebaseIdentities.map((identity) => <li key={identity.email}><strong>{identity.email}</strong><span className={styles.meta}>Ligada em {dateLabel(identity.created_at)}</span></li>)}
+          </ul>
+        ) : <p>Ainda não há contas Google ligadas.</p>}
+        <GoogleLoginButton disabled={busy} onCredential={(credential, config) => void linkGoogleIdentity(credential, config)} />
+      </section>
 
       <div className={styles.toolbar}><h2>Utilizadores</h2><button className="button button-quiet" type="button" onClick={() => void reload()}><RefreshCw size={14} />Atualizar</button></div>
       {users === null ? <p role="status">A carregar contas…</p> : users.length === 0 ? <section className="empty-panel"><div className="empty-copy"><h3>Não há contas para apresentar</h3></div></section> : (

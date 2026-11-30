@@ -12,6 +12,7 @@ const routes = new Map<string, string>([
   ["GET api-tokens", "api-tokens"],
   ["GET admin/users", "admin/users"],
   ["GET admin/oidc-subjects", "admin/oidc-subjects"],
+  ["GET admin/firebase-identities", "admin/firebase-identities"],
   ["POST bootstrap", "bootstrap"],
   ["POST bootstrap/verify-mfa", "bootstrap/verify-mfa"],
   ["POST firebase/exchange", "firebase/exchange"],
@@ -27,6 +28,7 @@ const routes = new Map<string, string>([
   ["POST admin/users/status", "admin/users/status"],
   ["POST admin/oidc-subjects", "admin/oidc-subjects"],
   ["POST admin/oidc-subjects/clear", "admin/oidc-subjects/clear"],
+  ["POST admin/firebase-identities/link", "admin/firebase-identities/link"],
   ["POST invites/accept", "invites/accept"],
 ]);
 

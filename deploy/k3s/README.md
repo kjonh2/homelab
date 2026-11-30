@@ -52,8 +52,8 @@ Install development dependencies, run the API suite, and build the auth image fr
 ```powershell
 python -m pip install -r services/iku-auth/requirements-dev.txt
 python -m unittest discover -s services/iku-auth/tests -v
-docker build -t iku-auth:0.2.0 -f services/iku-auth/Dockerfile services/iku-auth
-docker build -t iku-portal:0.1.13 -f iku-portal/Dockerfile.prebuilt iku-portal
+docker build -t iku-auth:0.2.3 -f services/iku-auth/Dockerfile services/iku-auth
+docker build -t iku-portal:0.1.14 -f iku-portal/Dockerfile.prebuilt iku-portal
 ```
 
 Build the portal with `npm run build` before using `Dockerfile.prebuilt`. It packages the standalone output under `.next/standalone`, so Docker only assembles the runtime image and does not need to run the Next.js compiler or access Google/Firebase configuration. The regular `Dockerfile` remains available for a full isolated build.
@@ -263,7 +263,9 @@ Adding this worker does not make the cluster highly available: the VPS still own
 
 ## Google sign-in for the Iku portal
 
-The portal login uses Google Identity Services to obtain a Google ID token, exchanges it through Firebase Identity Toolkit, and sends the resulting Firebase ID token to Iku Auth for a web-cookie session. The portal reads the public API key and web OAuth client ID from a mounted `google-services.json`; the browser receives only those two public values and the Firebase project ID. Update the ConfigMap with `kubectl create configmap iku-firebase-web -n iku --from-file=google-services.json=android/app/google-services.json --dry-run=client -o yaml | kubectl apply -f -`, then apply `portal.yaml`. The OAuth web client must allow the portal's HTTPS origin, and Firebase Authentication must authorize that domain. Google sign-in is restricted to an existing, enabled Iku user; admin accounts still require TOTP.
+The portal login uses Google Identity Services to obtain a Google ID token, exchanges it through Firebase Identity Toolkit, and sends the resulting Firebase ID token to Iku Auth for a web-cookie session. The portal reads the public API key and web OAuth client ID from a mounted `google-services.json`; the browser receives only those two public values and the Firebase project ID. Update the ConfigMap with `kubectl create configmap iku-firebase-web -n iku --from-file=google-services.json=android/app/google-services.json --dry-run=client -o yaml | kubectl apply -f -`, then apply `portal.yaml`. The OAuth web client must allow the portal's HTTPS origin, and Firebase Authentication must authorize that domain. Google sign-in is restricted to an existing, enabled Iku user; admin accounts still require TOTP. An administrator can link multiple verified Google identities to their own Iku account in **Admin → Contas Iku → Contas Google da tua conta Iku**. This action requires an authenticated admin session with MFA, rejects identities already linked to another Iku user, and does not require the Google email to match the Iku account email.
+
+Auth `0.2.3` and portal `0.1.14` add the verified Google identity link flow. The admin page lists the signed-in administrator's linked Google identities and uses a fresh Google/Firebase credential to attach another verified identity to that same account. It does not create an Iku user, change email addresses, or modify Nextcloud OIDC mappings. The identity must not already be attached to a different Iku account.
 
 Requests to `/login` on the VPS MagicDNS hostname are redirected to the canonical `https://app.iknowu.org` origin before Google Identity Services runs. The redirect preserves only the validated Nextcloud OIDC `return_to` path. On 2026-11-30, the matching Web OAuth client was updated to authorize `https://app.iknowu.org` as a JavaScript origin, and Firebase Authentication was updated to authorize `app.iknowu.org`. A fresh login reached Google account selection without `origin_mismatch`, then returned Iku Auth's expected 401 message that this Google identity is not yet associated with an active Iku account. Do not add the VPS MagicDNS or Tailscale origin to the public OAuth client. The exact live client ID is intentionally not copied into this runbook.
 
