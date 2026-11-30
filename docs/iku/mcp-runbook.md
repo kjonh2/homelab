@@ -30,6 +30,8 @@ O verificador valida a allowlist ativa de cada servidor, não a lista completa d
 
 ## Estado da gateway
 
+Correção de identificação — 2026-11-30: `McpManagementService` é o serviço Microsoft de Gestão de Impressão Universal (`McpManagementService.dll`), não um serviço do Docker MCP. Nesta revalidação estava `Stopped`/`Manual`; foi iniciado por engano durante o diagnóstico e depois reposto a `Stopped`/`Manual`. O seu estado não indica a saúde do resolver Docker. As referências históricas abaixo a esse serviço são observações incidentais, não uma solução ou causa do timeout.
+
 Diagnóstico histórico em 2026-11-14: com Docker MCP CLI `v0.44.3` e `McpManagementService` em execução, `docker pass ls` listou os identificadores locais sem ler valores. Em contraste, `docker mcp secret ls` devolveu `deadline_exceeded` ao chamar `ResolverService/GetSecrets`. O serviço já foi iniciado com UAC e o timeout persistiu. Um `docker mcp gateway run --profile drisa --dry-run --verbose` anterior também ficou à espera do resolver. Não exportes os segredos para ficheiros como tentativa de contorno.
 
 As skills Docker MCP e gestão de contexto estão instaladas em `%LOCALAPPDATA%\hermes\skills\` e `%USERPROFILE%\.hermes\skills\`; os ficheiros instalados têm o mesmo SHA-256 que as versões versionadas em `deploy/windows/skills/`. A configuração Hermes e o handshake são revalidados na secção abaixo.
@@ -51,6 +53,8 @@ Nova verificação às 05:51 Europe/Paris em 2026-11-15: `docker info --format '
 Leitura direcionada da nota Obsidian `Session Memory 2026-06-30.md`: a lista de sete servidores é histórica; outra secção chama o perfil de quatro servidores e aponta o Proxmox para `https://pve.homelab.cloud:8006`. A resolução DNS atual de `pve.homelab.cloud` neste portátil não devolveu um registo A/AAAA. As secções consultadas não fornecem um endpoint atual nem um conjunto atual de permissões; as linhas com credenciais foram omitidas durante a inspeção. Não reconstruas nem atives `homelabagent` até confirmar a rede e a configuração contemporâneas.
 
 O upstream tem uma [issue aberta no `docker/mcp-gateway`](https://github.com/docker/mcp-gateway/issues/551) que também relata `deadline_exceeded` em `ResolverService/GetSecrets` persistente após reinícios do Desktop. O relato é de macOS e Docker MCP `v0.43.3`, portanto é apenas um sintoma semelhante, não uma causa confirmada para este Windows com `v0.44.3`. Não foi aplicado nenhum contorno que copie ou contorne os segredos.
+
+Revalidação em 2026-11-30: `docker mcp profile list` e `docker mcp profile show drisa` respondem; o perfil continua restrito a GitHub, Obsidian e YouTube. `docker pass ls` enumera o cofre local sem revelar valores, mas `docker mcp secret ls` continua a falhar com `deadline_exceeded` em `ResolverService/GetSecrets`. Uma listagem de ferramentas com `--profile drisa` ficou presa no mesmo acesso ao resolver e foi interrompida no cliente. Não reiniciei o Docker Desktop, não mudei perfis e não li nem exportei valores de segredos.
 
 ### Hermes e handshake do perfil Drisa — 2026-11-15
 

@@ -42,3 +42,7 @@ O Windows arrancou em UEFI (`BiosFirmwareType: Uefi`). `Get-Disk` enumerou apena
 A auditoria read-only confirmou que o bootstrap Arch e os binários Ubuntu `shim-signed`/MokManager estão staged no WSL, e que os comandos de particionamento, LUKS, `arch-chroot` e assinatura requeridos pelo instalador existem. A sintaxe Bash do script foi validada. O script agora verifica ferramentas e o estado dos pontos de montagem antes de alterar o GPT; usa `/mnt/iku-arch-target` e só desmonta esse root/EFI se os tiver montado nesta execução. Windows e WSL continuam sem enumerar o Samsung USB pelo serial `S4CZNF0N208699X`, portanto a instalação e o arranque Secure Boot ainda não foram executados/verificados.
 
 O desbloqueio LUKS continua a pedir uma frase secreta digitada no teclado. A instalação não implementa autenticação ou desbloqueio por QR no Android. A MOK privada fica dentro do root encriptado; o certificado público para inscrição fica na EFI. Não declarar o objetivo Android/QR concluído.
+
+## Verificação posterior — 2026-11-30 13:31 Europe/Paris
+
+Uma nova consulta `Get-Disk` encontrou apenas o Kingston NVMe interno (953.9 GiB) e o Seagate USB de 4 TB (3,726 GiB); o Samsung 860 QVO de 1 TB e serial `S4CZNF0N208699X` continua ausente. `Confirm-SecureBootUEFI` foi negado com `UnauthorizedAccessException`, por isso o estado do firmware não foi confirmado nesta sessão. Nenhum disco, partição ou configuração de firmware foi alterado.
