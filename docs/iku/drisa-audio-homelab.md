@@ -211,3 +211,11 @@ Review found that the Android gateway loaded Unsloth configuration before checki
 ### Voice route and platform-token recheck — 2026-11-30 10:51 Europe/Paris
 
 Normal mode is selected. The `drisa_main` listener and WebSocket gateway are running; the world-meter bridge was updated during the check. Loopback listeners exist on ports 8765–8767 and the PostgreSQL tunnel on 5433. The alternate `voice_loop_local` status endpoint on 8111 is absent by design in normal mode; the watchdog starts `drisa_main` in normal mode and `voice_loop_local` only in Gaming mode. Current SHA-256 hashes for `drisa_main.py`, `drisa_voice_gateway.py`, `drisa_memory.py` and `voice_loop_local.py` match the repository. The focused gateway/voice-loop suite passes 57 tests. The Redmi is currently offline in Tailscale and no ADB device is attached, so these checks do not verify phone capture or playback.
+
+### VPS audio-model load and inference check — 2026-11-30
+
+The VPS audio service initially OOM-killed its 4 GiB-limited container when Parakeet loaded with default FP32 matmul storage and full-context offline mode. The Parakeet VPS config now uses Q8 matmul weights and bounded 10-second long-form windows. The deployment rolled out Ready; Parakeet loaded without a restart and used about 1.6 GiB at the first live metric sample. MOSS also loaded successfully under the same one-model-at-a-time server policy.
+
+Using the public 7.435-second LibriSpeech validation clip from the audio.cpp Parakeet test corpus through the existing laptop-to-VPS tunnel, MOSS returned HTTP 200 with transcript in 27.9 seconds (RTF 3.75). Parakeet returned HTTP 200 in 1.78 seconds (RTF 0.24) and matched the clip transcript. These measurements confirm server-side inference for both models on this English clip; they are not a Portuguese/accent accuracy test or an Android microphone test. MOSS remains the configured primary and Parakeet the fallback per the user's selection, despite the measured latency difference.
+
+After the Parakeet inference, its pod remained Ready with zero restarts and about 1.8 GiB reported memory; the VPS node reported about 3.0 GiB before the MOSS load and 5.5 GiB while MOSS was resident. The small VPS has limited room for simultaneous model residency, so the server keeps `max_loaded_models: 1` and unloads models between roles.

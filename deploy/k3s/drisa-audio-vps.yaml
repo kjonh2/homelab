@@ -49,7 +49,12 @@ data:
           "family": "parakeet_tdt",
           "path": "/app/models/Parakeet-TDT-0.6B-v3-GGUF",
           "task": "asr",
-          "mode": "offline"
+          "mode": "offline",
+          "session_options": {
+            "parakeet_tdt.matmul_weight_type": "q8_0",
+            "parakeet_tdt.offline_mode": "long_form",
+            "parakeet_tdt.audio_chunk_duration_sec": 10.0
+          }
         },
         {
           "id": "kokoro",
