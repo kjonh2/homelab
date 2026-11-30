@@ -54,8 +54,10 @@ function Set-DrisaRuntimeEnvironment([bool]$GamingMode) {
     $env:DRISA_TTS_HOST = if ($config.tts_host) { $config.tts_host } else { 'pc' }
     $env:DRISA_TTS_URL = if ($config.tts_url) { $config.tts_url } elseif ($env:DRISA_TTS_HOST -in @('homelab', 'vps')) { $env:DRISA_AUDIO_URL } else { $env:DRISA_UNSLOTH_URL }
     $env:DRISA_TTS_FALLBACK_MODEL = if ($config.tts_fallback_model) { $config.tts_fallback_model } else { 'audio-cpp/audio.cpp-gguf/Kokoro-82M-GGUF' }
-    $env:DRISA_TTS_FALLBACK_HOST = if ($config.tts_fallback_host) { $config.tts_fallback_host } else { 'pc' }
+    $env:DRISA_TTS_FALLBACK_HOST = if ($config.tts_fallback_host) { $config.tts_fallback_host } elseif ($env:DRISA_TTS_HOST -eq 'vps') { 'homelab' } else { 'pc' }
     $env:DRISA_TTS_FALLBACK_URL = if ($config.tts_fallback_url) { $config.tts_fallback_url } elseif ($env:DRISA_TTS_FALLBACK_HOST -eq 'homelab') { $env:DRISA_HOMELAB_AUDIO_URL } elseif ($env:DRISA_TTS_FALLBACK_HOST -eq 'vps') { $env:DRISA_AUDIO_URL } else { $env:DRISA_UNSLOTH_URL }
+    $env:DRISA_TTS_LAPTOP_FALLBACK = if ($GamingMode) { 'false' } elseif ($null -ne $config.laptop_tts_fallback) { [string]$config.laptop_tts_fallback } else { 'true' }
+    $env:DRISA_TTS_LOCAL_FALLBACK_MODEL = if ($config.laptop_tts_fallback_model) { $config.laptop_tts_fallback_model } else { 'audio-cpp/audio.cpp-gguf/Kokoro-82M-GGUF' }
     $env:DRISA_TTS_VOICE = if ($config.tts_voice) { $config.tts_voice } else { 'pf_dora' }
     $env:DRISA_AUDIO_KEY = if ($config.audio_key) { $config.audio_key } else { '' }
 
@@ -369,7 +371,15 @@ try {
         Ensure-DrisaVpsAudioTunnel
     }
     Ensure-DrisaPostgresTunnel
-    if ($env:DRISA_STT_HOST -eq 'homelab' -or $env:DRISA_STT_FALLBACK_HOST -eq 'homelab' -or $env:DRISA_TTS_HOST -eq 'homelab') {
+    $needsHomelabAudio = (
+        $env:DRISA_STT_HOST -eq 'homelab' -or
+        $env:DRISA_STT_FALLBACK_HOST -eq 'homelab' -or
+        $env:DRISA_TTS_HOST -eq 'homelab' -or
+        ($env:DRISA_STT_HOST -eq 'vps' -and $env:DRISA_STT_FALLBACK_HOST -eq 'vps') -or
+        ($env:DRISA_TTS_HOST -eq 'vps' -and $env:DRISA_TTS_FALLBACK_HOST -eq 'homelab') -or
+        ($env:DRISA_STT_HOST -eq 'vps' -and $env:DRISA_TTS_HOST -eq 'vps')
+    )
+    if ($needsHomelabAudio) {
         Ensure-DrisaAudioTunnel
     }
     if ($gamingMode) { Ensure-DrisaAudioTunnel }

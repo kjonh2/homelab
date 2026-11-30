@@ -320,6 +320,9 @@ def _unsloth_cfg():
         "tts_host": tts_host,
         "tts_fallback_url": tts_fallback_url,
         "tts_fallback_host": tts_fallback_host,
+        "tts_fallback_model": os.environ.get(
+            "DRISA_TTS_FALLBACK_MODEL", cfg.get("tts_fallback_model", "audio-cpp/audio.cpp-gguf/Kokoro-82M-GGUF")
+        ).strip(),
         "fallback_stt_host": fallback_stt_host,
         "fallback_stt_url": fallback_stt_url,
         "laptop_stt_fallback": laptop_stt_fallback,
@@ -333,6 +336,13 @@ def _unsloth_cfg():
         "laptop_stt_fallback_url": local_url,
         "llm_fallback_model": os.environ.get("DRISA_LLM_FALLBACK_MODEL", cfg.get("llm_fallback_model", "AtomicChat/LFM3-1.7B-Uncensored-GGUF")),
         "tts_fallback_model": os.environ.get("DRISA_TTS_FALLBACK_MODEL", cfg.get("tts_fallback_model", "audio-cpp/audio.cpp-gguf/Kokoro-82M-GGUF")),
+        "tts_laptop_fallback": str(os.environ.get(
+            "DRISA_TTS_LAPTOP_FALLBACK", cfg.get("laptop_tts_fallback", True)
+        )).strip().lower() in ("1", "true", "yes", "on"),
+        "tts_laptop_fallback_model": os.environ.get(
+            "DRISA_TTS_LOCAL_FALLBACK_MODEL",
+            cfg.get("laptop_tts_fallback_model", "audio-cpp/audio.cpp-gguf/Kokoro-82M-GGUF"),
+        ).strip(),
         "stt_key": os.environ.get("DRISA_STT_KEY", cfg.get("stt_key", "")).strip(),
         "tts_key": os.environ.get("DRISA_TTS_KEY", cfg.get("tts_key", "")).strip(),
         "llm_host": llm_host,
@@ -1201,8 +1211,15 @@ def tts_kokoro(text: str) -> bytes | None:
             fallback_model = cfg["tts_fallback_model"]
             if fallback_host in ("homelab", "vps"):
                 fallback_model = _normalize_audio_model(fallback_model, "kokoro")
-            print(f"[tts] VPS falhou; a tentar Kokoro em {fallback_host}: {primary_error}")
-            return request_speech(fallback_url, fallback_model, fallback_host)
+            try:
+                print(f"[tts] VPS falhou; a tentar Kokoro em {fallback_host}: {primary_error}")
+                return request_speech(fallback_url, fallback_model, fallback_host)
+            except Exception as fallback_error:
+                if fallback_host == "pc" or not cfg.get("tts_laptop_fallback", True):
+                    raise
+                local_model = cfg.get("tts_laptop_fallback_model") or cfg["tts_fallback_model"]
+                print(f"[tts] {fallback_host} falhou ({fallback_error}); a tentar Kokoro no portátil")
+                return request_speech(cfg["base_url"], local_model, "pc")
     except Exception as e:
         print(f"[tts] erro: {e}")
         return None

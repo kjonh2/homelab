@@ -539,10 +539,30 @@ class SpeechProcessor:
             fallback_model = os.environ.get(
                 "DRISA_TTS_FALLBACK_MODEL", "audio-cpp/audio.cpp-gguf/Kokoro-82M-GGUF"
             ).strip()
-            fallback_key = os.environ.get("DRISA_UNSLOTH_KEY", "").strip()
-            logger.warning("TTS VPS failed (%s); trying laptop Kokoro fallback", primary_error)
-            r = request_audio(fallback_url, fallback_model, "pc", fallback_key)
-            model = fallback_model
+            fallback_host = os.environ.get("DRISA_TTS_FALLBACK_HOST", "pc").strip().lower()
+            fallback_key = os.environ.get("DRISA_TTS_KEY", "").strip()
+            if fallback_host in {"vps", "homelab"} and not fallback_key:
+                fallback_key = os.environ.get("DRISA_AUDIO_KEY", "").strip()
+            if fallback_host not in {"pc", "vps", "homelab"}:
+                raise ValueError(f"Host TTS de fallback inválido: {fallback_host}")
+            try:
+                logger.warning("TTS VPS failed (%s); trying %s Kokoro fallback", primary_error, fallback_host)
+                r = request_audio(fallback_url, fallback_model, fallback_host, fallback_key)
+                model = fallback_model
+            except Exception as fallback_error:
+                laptop_fallback = os.environ.get("DRISA_TTS_LAPTOP_FALLBACK", "true").strip().lower() not in (
+                    "0", "false", "no", "off"
+                )
+                if fallback_host == "pc" or not laptop_fallback:
+                    raise
+                local_url = os.environ.get("DRISA_UNSLOTH_URL", "http://127.0.0.1:8888/v1").strip()
+                local_model = os.environ.get(
+                    "DRISA_TTS_LOCAL_FALLBACK_MODEL", "audio-cpp/audio.cpp-gguf/Kokoro-82M-GGUF"
+                ).strip()
+                local_key = os.environ.get("DRISA_UNSLOTH_KEY", "").strip()
+                logger.warning("TTS %s failed (%s); trying laptop Kokoro fallback", fallback_host, fallback_error)
+                r = request_audio(local_url, local_model, "pc", local_key)
+                model = local_model
         data, sr = sf.read(io.BytesIO(r.content), dtype="float32")
         sd.play(data, sr)
         sd.wait()

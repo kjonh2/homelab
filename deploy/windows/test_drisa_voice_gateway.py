@@ -703,11 +703,12 @@ class AudioPayloadTests(unittest.TestCase):
             "tts_url": "https://vps.example/v1", "tts_key": "", "tts_host": "vps",
             "tts_model": "kokoro", "tts_voice": "pf_dora",
             "tts_fallback_url": "http://homelab:8766/v1", "tts_fallback_host": "homelab",
-            "tts_fallback_model": "audio-cpp/audio.cpp-gguf/Kokoro-82M-GGUF",
+            "tts_fallback_model": "kokoro",
         }
         with (
             patch.object(gateway, "_unsloth_cfg", return_value=cfg),
             patch.object(requests, "get", return_value=ModelsResponse()),
+            patch.object(gateway, "_ensure_audio_service_model"),
             patch.object(requests, "post", side_effect=[FailedSpeechResponse(), SpeechResponse()]) as post,
         ):
             self.assertEqual(gateway.tts_kokoro("Olá."), b"RIFF-homelab")
@@ -715,6 +716,101 @@ class AudioPayloadTests(unittest.TestCase):
         self.assertEqual(post.call_args_list[0].args[0], "https://vps.example/v1/audio/speech")
         self.assertEqual(post.call_args_list[1].args[0], "http://homelab:8766/v1/audio/speech")
         self.assertEqual(post.call_args_list[1].kwargs["json"]["model"], "kokoro")
+
+    def test_vps_and_homelab_tts_failure_uses_laptop_fallback(self):
+        import requests
+
+        class ModelsResponse:
+            @staticmethod
+            def raise_for_status():
+                return None
+
+            @staticmethod
+            def json():
+                return {"data": [{"id": "kokoro", "loaded": True}, {"id": "audio-cpp/audio.cpp-gguf/Kokoro-82M-GGUF", "loaded": True}]}
+
+        class FailedSpeechResponse:
+            @staticmethod
+            def raise_for_status():
+                raise requests.ConnectionError("audio host unavailable")
+
+        class LaptopSpeechResponse:
+            content = b"RIFF-laptop"
+
+            @staticmethod
+            def raise_for_status():
+                return None
+
+        cfg = {
+            "base_url": "http://127.0.0.1:8888/v1", "key": "",
+            "audio_url": "https://vps.example/v1", "audio_key": "",
+            "tts_url": "https://vps.example/v1", "tts_key": "", "tts_host": "vps",
+            "tts_model": "kokoro", "tts_voice": "pf_dora",
+            "tts_fallback_url": "http://127.0.0.1:8766/v1", "tts_fallback_host": "homelab",
+            "tts_fallback_model": "kokoro", "tts_laptop_fallback": True,
+            "tts_laptop_fallback_model": "audio-cpp/audio.cpp-gguf/Kokoro-82M-GGUF",
+        }
+        with (
+            patch.object(gateway, "_unsloth_cfg", return_value=cfg),
+            patch.object(requests, "get", return_value=ModelsResponse()),
+            patch.object(gateway, "_ensure_audio_service_model"),
+            patch.object(
+                requests, "post",
+                side_effect=[FailedSpeechResponse(), FailedSpeechResponse(), LaptopSpeechResponse()],
+            ) as post,
+            patch.object(gateway, "_AUDIO_REQUEST_LOCKS", {host: __import__("threading").Lock() for host in ("pc", "homelab", "vps")}),
+        ):
+            self.assertEqual(gateway.tts_kokoro("Olá."), b"RIFF-laptop")
+
+        self.assertEqual(post.call_args_list[0].args[0], "https://vps.example/v1/audio/speech")
+        self.assertEqual(post.call_args_list[1].args[0], "http://127.0.0.1:8766/v1/audio/speech")
+        self.assertEqual(post.call_args_list[2].args[0], "http://127.0.0.1:8888/v1/audio/speech")
+        self.assertEqual(
+            post.call_args_list[2].kwargs["json"]["model"],
+            "audio-cpp/audio.cpp-gguf/Kokoro-82M-GGUF",
+        )
+
+    def test_gaming_tts_does_not_use_laptop_after_remote_fallback_fails(self):
+        import requests
+
+        class ModelsResponse:
+            @staticmethod
+            def raise_for_status():
+                return None
+
+            @staticmethod
+            def json():
+                return {"data": [{"id": "kokoro", "loaded": True}, {"id": "audio-cpp/audio.cpp-gguf/Kokoro-82M-GGUF", "loaded": True}]}
+
+        class FailedSpeechResponse:
+            @staticmethod
+            def raise_for_status():
+                raise requests.ConnectionError("audio host unavailable")
+
+        cfg = {
+            "base_url": "http://127.0.0.1:8888/v1", "key": "",
+            "audio_url": "https://vps.example/v1", "audio_key": "",
+            "tts_url": "https://vps.example/v1", "tts_key": "", "tts_host": "vps",
+            "tts_model": "kokoro", "tts_voice": "pf_dora",
+            "tts_fallback_url": "http://127.0.0.1:8766/v1", "tts_fallback_host": "homelab",
+            "tts_fallback_model": "kokoro", "tts_laptop_fallback": False,
+        }
+        with (
+            patch.object(gateway, "_unsloth_cfg", return_value=cfg),
+            patch.object(requests, "get", side_effect=[
+                ModelsResponse(),
+                type("Loaded", (), {
+                    "raise_for_status": staticmethod(lambda: None),
+                    "json": staticmethod(lambda: {"data": [{"id": "audio-cpp/audio.cpp-gguf/Kokoro-82M-GGUF", "loaded": True}]}),
+                })(),
+            ]),
+            patch.object(gateway, "_ensure_audio_service_model"),
+            patch.object(requests, "post", side_effect=[FailedSpeechResponse(), FailedSpeechResponse()]) as post,
+            patch.object(gateway, "_AUDIO_REQUEST_LOCKS", {host: __import__("threading").Lock() for host in ("pc", "homelab", "vps")}),
+        ):
+            self.assertIsNone(gateway.tts_kokoro("Olá."))
+
+        self.assertEqual(post.call_count, 2)
 
     def test_homelab_stt_loads_model_before_transcription(self):
         import requests

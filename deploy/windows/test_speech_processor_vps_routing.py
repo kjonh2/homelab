@@ -95,6 +95,54 @@ class SpeechProcessorRoutingTests(unittest.TestCase):
         self.assertEqual(post.call_args_list[1].args[0], "http://127.0.0.1:8888/v1/audio/speech")
         self.assertEqual(post.call_args_list[1].kwargs["json"]["model"], "audio-cpp/audio.cpp-gguf/Kokoro-82M-GGUF")
 
+    def test_tts_falls_back_vps_then_homelab_then_laptop(self):
+        with (
+            patch.dict(os.environ, {
+                "DRISA_TTS_HOST": "vps", "DRISA_TTS_URL": "http://127.0.0.1:8767/v1",
+                "DRISA_TTS_MODEL": "kokoro", "DRISA_TTS_FALLBACK_HOST": "homelab",
+                "DRISA_TTS_FALLBACK_URL": "http://127.0.0.1:8766/v1",
+                "DRISA_TTS_FALLBACK_MODEL": "kokoro",
+                "DRISA_TTS_LOCAL_FALLBACK_MODEL": "audio-cpp/audio.cpp-gguf/Kokoro-82M-GGUF",
+                "DRISA_TTS_LAPTOP_FALLBACK": "true", "DRISA_UNSLOTH_URL": "http://127.0.0.1:8888/v1",
+                "DRISA_TTS_VOICE": "pf_dora", "DRISA_AUDIO_KEY": "", "DRISA_UNSLOTH_KEY": "",
+            }),
+            patch.object(self.processor, "_ensure_remote_audio_model_loaded"),
+            patch.object(
+                requests, "post",
+                side_effect=[requests.ConnectionError("VPS down"), requests.ConnectionError("homelab down"), FakeResponse()],
+            ) as post,
+            patch("soundfile.read", return_value=(np.zeros(8, dtype=np.float32), 24000)),
+            patch("sounddevice.play"),
+            patch("sounddevice.wait"),
+        ):
+            result = self.processor.synthesize_speech("Sistema pronto.")
+
+        self.assertTrue(result["success"])
+        self.assertEqual(post.call_args_list[0].args[0], "http://127.0.0.1:8767/v1/audio/speech")
+        self.assertEqual(post.call_args_list[1].args[0], "http://127.0.0.1:8766/v1/audio/speech")
+        self.assertEqual(post.call_args_list[2].args[0], "http://127.0.0.1:8888/v1/audio/speech")
+        self.assertEqual(
+            post.call_args_list[2].kwargs["json"]["model"],
+            "audio-cpp/audio.cpp-gguf/Kokoro-82M-GGUF",
+        )
+
+    def test_tts_does_not_start_laptop_fallback_when_disabled(self):
+        with (
+            patch.dict(os.environ, {
+                "DRISA_TTS_HOST": "vps", "DRISA_TTS_URL": "http://127.0.0.1:8767/v1",
+                "DRISA_TTS_MODEL": "kokoro", "DRISA_TTS_FALLBACK_HOST": "homelab",
+                "DRISA_TTS_FALLBACK_URL": "http://127.0.0.1:8766/v1",
+                "DRISA_TTS_FALLBACK_MODEL": "kokoro", "DRISA_TTS_LAPTOP_FALLBACK": "false",
+                "DRISA_TTS_VOICE": "pf_dora", "DRISA_AUDIO_KEY": "", "DRISA_UNSLOTH_KEY": "",
+            }),
+            patch.object(self.processor, "_ensure_remote_audio_model_loaded"),
+            patch.object(requests, "post", side_effect=requests.ConnectionError("audio hosts down")) as post,
+        ):
+            result = self.processor.synthesize_speech("Sistema pronto.")
+
+        self.assertFalse(result["success"])
+        self.assertEqual(post.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()
