@@ -49,6 +49,9 @@ def codex_request(text: str) -> str | None:
             output_path = Path(f.name)
         result = subprocess.run(
             [executable, "exec", "--ephemeral", "--json", "--sandbox", "read-only",
+             # The legacy elevated sandbox is incomplete on this Windows host;
+             # force the MXC backend that passed the native compatibility probe.
+             "-c", "windows.sandbox=mxc",
              "-c", "mcp_servers.MCP_DOCKER.enabled=false",
              "-c", "mcp_servers.node_repl.enabled=false",
              "--output-last-message", str(output_path), "-C", str(_REPO_ROOT), "-"],
