@@ -41,9 +41,16 @@ trap cleanup EXIT
 # Fail before touching the disk if the WSL host lacks any required utilities.
 # This prevents an interrupted install caused by a missing host helper after
 # the GPT or filesystems have already changed.
-for command_name in lsblk awk blockdev sgdisk grep udevadm mkfs.fat cryptsetup mount umount mountpoint chroot arch-chroot genfstab sed install openssl sbsign sbverify chmod cp pgrep ps sync yes; do
+for command_name in lsblk awk blockdev sgdisk grep udevadm mkfs.fat cryptsetup mount umount mountpoint chroot arch-chroot genfstab sed install openssl sbsign sbverify strings chmod cp pgrep ps sync yes; do
   command -v "$command_name" >/dev/null 2>&1 || fail "Required host command is missing: $command_name"
 done
+shim_sbat_generation="$(strings -a "$SHIM_ROOT/shimx64.efi.signed.latest" | awk -F, '$1 == "shim" && $3 == "UEFI shim" && $2 ~ /^[0-9]+$/ {print $2; exit}')"
+[[ "$shim_sbat_generation" =~ ^[0-9]+$ ]] && (( shim_sbat_generation >= 4 )) \
+  || fail "Staged Microsoft shim is missing SBAT generation 4 or newer (found: ${shim_sbat_generation:-unknown})."
+shim_signature_info="$(sbverify --list "$SHIM_ROOT/shimx64.efi.signed.latest" 2>&1)" \
+  || fail 'Staged shim does not contain a readable Secure Boot signature.'
+grep -Fq 'Microsoft Corporation UEFI CA 2011' <<<"$shim_signature_info" \
+  || fail 'Staged shim is not signed by the expected Microsoft UEFI CA 2011.'
 if mountpoint -q "$TARGET_MOUNT" || mountpoint -q "$TARGET_MOUNT/boot"; then
   fail "Target mount path is already mounted; refusing to unmount or overwrite it: $TARGET_MOUNT"
 fi
@@ -162,6 +169,9 @@ cp "$SHIM_ROOT/shimx64.efi.signed.latest" "$TARGET_MOUNT/boot/EFI/BOOT/BOOTX64.E
 cp "$SHIM_ROOT/mmx64.efi" "$TARGET_MOUNT/boot/EFI/BOOT/mmx64.efi"
 arch-chroot "$TARGET_MOUNT" openssl req -new -x509 -newkey rsa:2048 -sha256 -nodes \
   -keyout /etc/secureboot/iku-mok.key -out /etc/secureboot/iku-mok.crt \
+  -addext 'basicConstraints=critical,CA:FALSE' \
+  -addext 'keyUsage=critical,digitalSignature' \
+  -addext 'extendedKeyUsage=codeSigning' \
   -days 3650 -subj '/CN=IKU Arch Secure Boot/'
 arch-chroot "$TARGET_MOUNT" chmod 0600 /etc/secureboot/iku-mok.key
 arch-chroot "$TARGET_MOUNT" openssl x509 -in /etc/secureboot/iku-mok.crt -outform DER \

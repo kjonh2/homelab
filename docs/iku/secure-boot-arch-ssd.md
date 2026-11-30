@@ -37,6 +37,12 @@ O resultado esperado é Secure Boot ativo, a MOK `IKU Arch Secure Boot` inscrita
 
 O Windows arrancou em UEFI (`BiosFirmwareType: Uefi`). `Get-Disk` enumerou apenas o Kingston NVMe interno e o Seagate USB de 4 TB; o Samsung `S4CZNF0N208699X` de 1 TB não estava ligado. O registo de estado do Windows contém `UEFISecureBootEnabled=1`, embora `Confirm-SecureBootUEFI` tenha sido negado por falta do privilégio necessário. A cópia staged do shim identifica uma assinatura Microsoft UEFI CA 2011 e o `mmx64.efi` está presente; o instalador passa `bash -n`. Nenhuma partição, chave UEFI ou opção do firmware foi alterada nesta revalidação. A cadeia shim/MOK/UKI continua por verificar até arrancar fisicamente o Samsung e confirmar os comandos acima.
 
+## Pré-verificação do instalador — 2026-11-30
+
+Antes de modificar partições, o instalador agora exige `strings`, extrai o SBAT do shim e recusa gerações inferiores a 4. Também exige uma assinatura legível cujo emissor inclua `Microsoft Corporation UEFI CA 2011`. A leitura local do pacote staged `shim-signed_1.58+15.8-0ubuntu1_amd64.deb` confirmou `shim,4` e essa cadeia de certificados; `sbverify` mostrou um aviso sobre intervalos PE/COFF, mas encontrou a assinatura. Esta é uma pré-verificação do artefacto staged, não prova que o firmware do portátil aceite o shim.
+
+A MOK gerada pelo instalador inclui agora `basicConstraints=CA:FALSE`, `keyUsage=digitalSignature` e `extendedKeyUsage=codeSigning`. A sintaxe Bash foi verificada. A atualização não instalou nem arrancou o SSD: o Samsung não está ligado e o instalador só deve ser executado depois de confirmar novamente o serial exato.
+
 ## Preparação local antes de voltar a ligar o SSD — 2026-11-30 10:02 Europe/Paris
 
 A auditoria read-only confirmou que o bootstrap Arch e os binários Ubuntu `shim-signed`/MokManager estão staged no WSL, e que os comandos de particionamento, LUKS, `arch-chroot` e assinatura requeridos pelo instalador existem. A sintaxe Bash do script foi validada. O script agora verifica ferramentas e o estado dos pontos de montagem antes de alterar o GPT; usa `/mnt/iku-arch-target` e só desmonta esse root/EFI se os tiver montado nesta execução. Windows e WSL continuam sem enumerar o Samsung USB pelo serial `S4CZNF0N208699X`, portanto a instalação e o arranque Secure Boot ainda não foram executados/verificados.
