@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: iku-public-site-nginx
+  namespace: iku
+data:
+  default.conf: |
+    # Public frontend and private service subdomains are routed by the Cloudflare Tunnel.
+    # TLS terminates at Cloudflare; this origin remains HTTP-only.
+    server { listen 80 default_server; server_name _; location = /healthz { return 204; } location / { return 404; } }
+    server { listen 80; server_name iknowu.org; root /usr/share/nginx/html; index index.html; location / { try_files $uri $uri/ /index.html; } }
+    server { listen 80; server_name app.iknowu.org; location / { proxy_pass http://iku-portal.iku.svc.cluster.local:3000; proxy_set_header Host $host; proxy_set_header X-Forwarded-Proto https; proxy_set_header X-Forwarded-Host $host; proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; } }
+    server { listen 80; server_name cloud.iknowu.org; client_max_body_size 10G; location / { proxy_pass http://nextcloud.iku.svc.cluster.local:80; proxy_set_header Host $host; proxy_set_header X-Forwarded-Proto https; proxy_set_header X-Forwarded-Host $host; proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; proxy_request_buffering off; proxy_read_timeout 3600s; } }
+    server { listen 80; server_name auth.iknowu.org; location / { proxy_pass http://iku-auth.iku.svc.cluster.local:8080; proxy_set_header Host $host; proxy_set_header X-Forwarded-Proto https; proxy_set_header X-Forwarded-Host $host; proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; } }
+    server { listen 80; server_name n8n.iknowu.org; location / { proxy_pass http://n8n.iku.svc.cluster.local:5678; proxy_http_version 1.1; proxy_set_header Host $host; proxy_set_header X-Forwarded-Proto https; proxy_set_header X-Forwarded-Host $host; proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection "upgrade"; proxy_read_timeout 3600s; } }
+    server { listen 80; server_name unsloth.iknowu.org; location / { proxy_pass http://lfm3-api.iku.svc.cluster.local:8080; proxy_set_header Host $host; proxy_set_header X-Forwarded-Proto https; proxy_set_header X-Forwarded-Host $host; proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; proxy_read_timeout 3600s; } }
